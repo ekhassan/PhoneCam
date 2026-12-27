@@ -36,11 +36,14 @@ class QrScanner(context: Context, private val onError: (String) -> Unit, private
     holder.addCallback(this)
   }
 
-  // The camera's picture is turned on a phone held upright, so width and height swap.
+  // Fills the screen; what doesn't fit runs over the edges. The camera's picture is turned on a
+  // phone held upright, so width and height swap.
   override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-    val width = MeasureSpec.getSize(widthSpec)
+    val (width, height) = MeasureSpec.getSize(widthSpec) to MeasureSpec.getSize(heightSpec)
     val portrait = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
-    setMeasuredDimension(width, if (portrait) width * WIDTH / HEIGHT else width * HEIGHT / WIDTH)
+    val (w, h) = if (portrait) HEIGHT to WIDTH else WIDTH to HEIGHT
+    val scale = maxOf(width.toFloat() / w, height.toFloat() / h)
+    setMeasuredDimension((w * scale).toInt(), (h * scale).toInt())
   }
 
   @SuppressLint("MissingPermission") // the activity asks first

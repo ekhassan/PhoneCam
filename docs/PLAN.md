@@ -150,7 +150,8 @@ sequenceDiagram
 |---|---|
 | `core/` | Rust: `packet.rs`, `crypto.rs`, `reassembly.rs`, `clock.rs`, the link's two ends `phone.rs` and `pc.rs`, `jni.rs` |
 | `android/` | Android app in Kotlin: `MainActivity.kt`, `Capture.kt`, `Controls.kt`, `QrScanner.kt`, `LatencyTuner.kt`, `Core.kt` |
-| `desktop/` | Rust: `ui.rs` (window), `engine.rs`, `settings.rs`, `gpu.rs`, `share.rs`, `webcam.rs`, `delay.rs` (filmed test), `net.rs`, `bin/bench.rs`; `csrc/decode.c` wraps FFmpeg |
+| `design/` | `design-system.html`: how both apps look, final since 27 December 2026 (Cobalt, round corners) |
+| `desktop/` | Rust: `ui.rs` (window), `view.rs` (what is in it), `look.rs` (colours and controls), `toasts.rs`, `shots.rs` (draws every state for checking), `control.rs` (settings shared with OBS), `engine.rs`, `settings.rs`, `gpu.rs`, `share.rs`, `webcam.rs`, `delay.rs` (filmed test), `net.rs`, `bin/bench.rs`; `csrc/decode.c` wraps FFmpeg |
 | `ffmpeg/` | Script that builds the cut-down FFmpeg |
 | `obs-plugin/` | C plugin |
 | `vcam/` | Rust webcam DLL, loaded by Windows' camera service |
@@ -200,13 +201,16 @@ flowchart TD
 
 ### Phase 3: Complete app
 
-**Status, 27 December 2026:** built, and checked on the A21s over Wi-Fi with a test copy of OBS. The installer has been run, and the installed webcam works in Chrome and FFmpeg at 720p and 1080p, 30 fps. **Zoom, Teams, Discord and uninstalling are not tested yet.** Windows lets only one program use a webcam at a time unless the user allows more in its camera settings. Zooming in to 3x cuts about 16 ms on the A21s; see [LATENCY.md](LATENCY.md). USB tethering works and is now faster than Wi-Fi. The filmed test and a 60 fps phone are still open from Phase 2.
+**Status, 27 December 2026:** built, and checked on the A21s over Wi-Fi with a test copy of OBS. The installer has been run, and the installed webcam works in Chrome and FFmpeg at 720p and 1080p, 30 fps. Installing, updating and uninstalling are tested by the release workflow. **Zoom, Teams and Discord are not tested yet.** Windows lets only one program use a webcam at a time unless the user allows more in its camera settings. Zooming in to 3x cuts about 16 ms on the A21s; see [LATENCY.md](LATENCY.md). USB tethering works and is now faster than Wi-Fi. The filmed test and a 60 fps phone are still open from Phase 2.
 
 - Camera and lens choice, resolution, flip, rotate, crop, aspect ratio presets, torch, focus and exposure lock.
 - Reconnect after unplugging, live delay display, the 60 ms badge.
 - Windows 11 webcam, installer, keyboard and screen-reader support.
 
 ### Phase 4: Public release
+
+**Status, 27 December 2026:** the release workflow, changelog, privacy policy, licence lists and signing script are written; [RELEASING.md](RELEASING.md) explains them and lists the steps for SignPath and Google Play, which need the owner's own accounts. Open: the app's name on Play, the closed test, and Windows signing.
+
 - Public GitHub repo, automated builds, privacy policy and published benchmarks.
 - Apply to SignPath Foundation for free Windows signing. The publisher will show as "SignPath Foundation".
 - Google Play: a new personal account needs a closed test with **12 testers for 14 days in a row** first. Android 17 also needs the local network permission. Recheck target-API and 16 KB page-size rules at this point.

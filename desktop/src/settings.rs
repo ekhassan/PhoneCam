@@ -34,6 +34,26 @@ impl View {
     /// into the source pixel to show there.
     pub fn map(&self, w: u32, h: u32) -> ((u32, u32), [[f32; 3]; 2]) {
         let (tw, th) = if self.turns % 2 == 1 { (h, w) } else { (w, h) };
+        let (left, top, width, height) = self.cut(tw, th);
+        // The turned picture's x and y, from an output pixel.
+        let x = if self.mirror {
+            [-1.0, 0.0, (tw - left) as f32]
+        } else {
+            [1.0, 0.0, left as f32]
+        };
+        let y = [0.0, 1.0, top as f32];
+        let from_end = |v: [f32; 3], size: u32| [-v[0], -v[1], size as f32 - v[2]];
+        let rows = match self.turns % 4 {
+            0 => [x, y],
+            1 => [y, from_end(x, h)],
+            2 => [from_end(x, w), from_end(y, h)],
+            _ => [from_end(y, w), x],
+        };
+        ((width, height), rows)
+    }
+
+    /// The part that is kept of a turned `tw` x `th` picture: left, top, width and height.
+    pub fn cut(&self, tw: u32, th: u32) -> (u32, u32, u32, u32) {
         // Even, so colour stays aligned.
         let cut = |size: u32, percent: u8| size * percent.min(MAX_CROP) as u32 / 100 / 2 * 2;
         let [left, right, top, bottom] = [
@@ -54,21 +74,25 @@ impl View {
             top += (height - shape.1) / 4 * 2;
             (width, height) = shape;
         }
-        // The turned picture's x and y, from an output pixel.
-        let x = if self.mirror {
-            [-1.0, 0.0, (tw - left) as f32]
-        } else {
-            [1.0, 0.0, left as f32]
-        };
-        let y = [0.0, 1.0, top as f32];
-        let from_end = |v: [f32; 3], size: u32| [-v[0], -v[1], size as f32 - v[2]];
-        let rows = match self.turns % 4 {
-            0 => [x, y],
-            1 => [y, from_end(x, h)],
-            2 => [from_end(x, w), from_end(y, h)],
-            _ => [from_end(y, w), x],
-        };
-        ((width, height), rows)
+        (left, top, width, height)
+    }
+}
+
+/// Turns what the user sees, and its cut with it. Mirroring comes after turning, so a mirrored
+/// picture has to turn the other way.
+pub fn turn(view: &mut View, right: u8) {
+    let turns = if view.mirror { 4 - right } else { right };
+    view.turns = (view.turns + turns) % 4;
+    view.crop = turned(view.crop, right);
+}
+
+/// The cut (left, right, top, bottom) after this many turns to the right, so that the same part of
+/// the picture stays.
+pub fn turned([left, right, top, bottom]: [u8; 4], turns: u8) -> [u8; 4] {
+    match turns {
+        0 => [left, right, top, bottom],
+        // What was at the bottom is now at the left.
+        _ => turned([bottom, top, left, right], turns - 1),
     }
 }
 
@@ -138,6 +162,61 @@ impl Settings {
         (self.torch, self.lock_focus, self.lock_exposure) = (false, false, false);
     }
 
+    /// Call after changing the camera or its mode: a camera that starts again would hold unfinished
+    /// settings, and another one has its own zoom and brightness.
+    pub fn restarted(&mut self, before: &Self) {
+        if (&self.camera, &self.size, self.hevc) != (&before.camera, &before.size, before.hevc) {
+            self.forget_moment();
+            if self.camera != before.camera {
+                (self.zoom, self.brightness) = (1.0, 0);
+            }
+        }
+    }
+
+    /// A change made in OBS, as one `name=value` line. Any program can write there, so only what
+    /// belongs to the picture and what this phone can do is accepted.
+    pub fn ask(&mut self, line: &str, info: &PhoneInfo) {
+        let Some((name, value)) = line.split_once('=') else {
+            return;
+        };
+        let before = self.clone();
+        let on = value == "1";
+        let camera = info.camera(&self.camera);
+        let mode = |c: &CameraInfo| c.modes.iter().any(|m| m == value);
+        match name {
+            "camera" if value.is_empty() || info.cameras.iter().any(|c| c.id == value) => {
+                self.camera = value.into();
+            }
+            "size" if value == "auto" || camera.is_some_and(mode) => self.size = value.into(),
+            "zoom" => {
+                if let (Some(v), Some(c)) = (finite(value), camera) {
+                    self.zoom = v.clamp(c.zoom.0, c.zoom.1);
+                }
+            }
+            "brightness" => {
+                if let (Ok(v), Some(c)) = (value.parse::<i32>(), camera) {
+                    self.brightness = v.clamp(c.brightness.0, c.brightness.1);
+                }
+            }
+            "torch" => self.torch = on,
+            "lock_focus" => self.lock_focus = on,
+            "lock_exposure" => self.lock_exposure = on,
+            "aspect" => self.view.aspect = aspect(value),
+            "mirror" if on != self.view.mirror => {
+                self.view.mirror = on;
+                self.view.crop.swap(0, 1);
+            }
+            "turns" => {
+                let wanted = value.parse().unwrap_or(self.view.turns);
+                while wanted < 4 && self.view.turns != wanted {
+                    turn(&mut self.view, 1);
+                }
+            }
+            _ => {}
+        }
+        self.restarted(&before);
+    }
+
     fn to_text(&self) -> String {
         let [left, right, top, bottom] = self.view.crop;
         let mut kept = self.clone();
@@ -181,8 +260,7 @@ impl Settings {
                     }
                 }
                 "aspect" => {
-                    let mut known = ASPECTS.iter().map(|a| a.0);
-                    s.view.aspect = known.find(|(w, h)| format!("{w}:{h}") == value);
+                    s.view.aspect = aspect(value);
                 }
                 "address" => s.address = value.into(),
                 "preview" => s.preview = on,
@@ -212,6 +290,11 @@ impl Settings {
 
 fn lines(text: &str) -> impl Iterator<Item = (&str, &str)> {
     text.lines().filter_map(|l| l.split_once('='))
+}
+
+fn aspect(text: &str) -> Option<(u8, u8)> {
+    let mut known = ASPECTS.iter().map(|a| a.0);
+    known.find(|(w, h)| format!("{w}:{h}") == text)
 }
 
 fn finite(text: &str) -> Option<f32> {
@@ -365,6 +448,43 @@ mod tests {
         assert_eq!((odd.zoom, odd.mbps, odd.view.turns), (1.0, 50, 1));
         assert_eq!(odd.view.crop, [45, 0, 0, 0]);
         assert_eq!(odd.view.aspect, None);
+    }
+
+    #[test]
+    fn obs_can_only_ask_for_what_the_phone_can_do() {
+        let info = PhoneInfo::parse(
+            "camera=0;Back camera;1;1.0;8.0;-20;20;1280x720@30\n\
+             camera=1;Front camera;0;1;4;0;0;1280x720@30",
+        );
+        let mut s = Settings::default();
+        s.view.crop = [10, 0, 0, 0];
+        for line in ["zoom=99", "brightness=-7", "torch=1", "size=1280x720@30"] {
+            s.ask(line, &info);
+        }
+        assert_eq!((s.zoom, s.brightness), (8.0, -7));
+        assert!(!s.torch, "a new size starts the camera again");
+        s.ask("turns=2", &info);
+        assert_eq!((s.view.turns, s.view.crop), (2, [0, 10, 0, 0]));
+        s.ask("mirror=1", &info);
+        s.ask("mirror=1", &info);
+        assert_eq!((s.view.mirror, s.view.crop), (true, [10, 0, 0, 0]));
+        s.ask("aspect=9:16", &info);
+        assert_eq!(s.view.aspect, Some((9, 16)));
+        let before = s.clone();
+        for line in [
+            "zoom=NaN",
+            "size=9x9@9",
+            "camera=7",
+            "turns=9",
+            "address=1.2.3.4",
+            "webcam=1",
+            "zoom",
+        ] {
+            s.ask(line, &info);
+        }
+        assert_eq!(s, before);
+        s.ask("camera=1", &info);
+        assert_eq!((s.zoom, s.brightness), (1.0, 0));
     }
 
     #[test]

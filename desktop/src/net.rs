@@ -19,7 +19,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 pub struct Network {
     pub ip: Ipv4Addr,
     broadcast: Ipv4Addr,
-    index: u32,
+    pub(crate) index: u32,
     /// A USB device: a tethered phone, or an ordinary network adapter in a USB port.
     pub usb: bool,
     /// Who gave out the address. A tethered phone does that itself.
@@ -31,7 +31,7 @@ pub struct Network {
 /// The cable to the connected phone.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cable {
-    index: u32,
+    pub(crate) index: u32,
     pub internet: bool,
 }
 

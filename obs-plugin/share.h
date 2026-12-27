@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0
  *
- * The memory the PhoneCam app and its OBS plugin share. desktop/src/share.rs mirrors it.
+ * The memory the PhoneCam app and its OBS plugin share. desktop/src/share.rs and control.rs
+ * mirror it.
  * The app writes everything except `obs_adapter` and `drawn`. */
 #pragma once
 #include <stdint.h>
@@ -31,4 +32,23 @@ struct phonecam_share {
 	uint32_t textures[PHONECAM_TEXTURES];
 	uint32_t reserved;
 	struct phonecam_frame frames[PHONECAM_FRAMES];
+};
+
+#define PHONECAM_CONTROL_NAME L"Local\\PhoneCam.1.control"
+#define PHONECAM_ASKS 32
+#define PHONECAM_LINE 64
+#define PHONECAM_TEXT 8192
+
+/* For the settings window in OBS. The plugin writes `asks` and `ask`, the app the rest. */
+struct phonecam_control {
+	/* Odd while `done` and `text` change, 0 before the first time. */
+	volatile long turn;
+	/* How many asks `text` already includes. */
+	volatile long done;
+	/* How many asks the plugin has made. Ask n, "name=value", is in ask[n % PHONECAM_ASKS]. */
+	volatile long asks;
+	uint32_t reserved;
+	char ask[PHONECAM_ASKS][PHONECAM_LINE];
+	/* Lines of name=value: the current settings, then from "phone=" on what there is to choose. */
+	char text[PHONECAM_TEXT];
 };

@@ -1,10 +1,11 @@
-; Builds the Windows installer; run build.ps1, which collects the files first.
+; Builds the Windows installer; run build.ps1, which collects the files first and sets Version.
 #define Files "..\target\installer\files"
 
 [Setup]
 AppId={{5E0A3F0B-6C0E-4D1C-9A55-2C1B6B1D7C11}
 AppName=PhoneCam
-AppVersion=0.3
+AppVersion={#Version}
+VersionInfoVersion={#Version}
 AppPublisher=PhoneCam contributors
 DefaultDirName={autopf}\PhoneCam
 DisableProgramGroupPage=yes

@@ -1,7 +1,7 @@
 //! Windows 11's virtual webcam: registers it while it is switched on, and gives it pictures
 //! while a program uses it. vcam/ holds the other half, which runs inside Windows.
 
-use crate::engine::Engine;
+use crate::engine::{About, Engine, Webcam};
 use crate::gpu::{bytes, compile, create_device};
 use crate::share::{Share, TEXTURES};
 use crate::stats::qpc_per_ms;
@@ -27,25 +27,30 @@ pub fn run(engine: &Engine, share: &Share) {
     let mut frames = None;
     let mut converter: Option<(i64, Res<Converter>)> = None;
     let mut last = 0;
-    let mut said = String::new();
+    let mut said = Webcam::Off;
     while !engine.stop.load(Relaxed) {
         std::thread::park_timeout(Duration::from_millis(100));
         let on = engine.settings.lock().unwrap().webcam;
         let state = match (on, &camera) {
             (false, _) => {
                 (camera, frames, converter) = (None, None, None);
-                "Off".into()
+                Webcam::Off
             }
-            (true, Some(_)) => {
-                "On: choose PhoneCam as the camera in Zoom, Teams or a browser".into()
+            (true, Some(_)) => Webcam::On,
+            // Until it is switched off, or the user tries again.
+            (true, None)
+                if matches!(said, Webcam::Failed(_))
+                    && !engine.retry_webcam.swap(false, Relaxed) =>
+            {
+                continue;
             }
-            (true, None) if said.starts_with("Failed") => said.clone(), // until switched off
+            (true, None) if said != Webcam::Starting => Webcam::Starting,
             (true, None) => match Camera::start() {
                 Ok(started) => {
                     camera = Some(started);
-                    continue;
+                    Webcam::On
                 }
-                Err(e) => format!("Failed: {e}"),
+                Err(e) => Webcam::Failed(e.to_string()),
             },
         };
         if state != said {
@@ -81,11 +86,15 @@ pub fn run(engine: &Engine, share: &Share) {
             Err(_) => continue, // reported below when it was made
         };
         if let Err(e) = result {
-            engine.change(|status| status.problem = Some(format!("The webcam stopped: {e}")));
+            engine.change(|status| status.problem = Some((About::Webcam, e.to_string())));
             converter = Some((id >> 32, Err(e)));
         }
     }
 }
+
+/// Reasons that tell the user what to do; Windows gives all others.
+pub const NEEDS_11: &str = "It needs Windows 11. On Windows 10, use OBS's Virtual Camera.";
+pub const MISSING: &str = "Its files are missing. Run the PhoneCam installer again.";
 
 struct Camera(IMFVirtualCamera);
 
@@ -107,7 +116,7 @@ impl Camera {
                 LoadLibraryW(w!("mfsensorgroup.dll"))?,
                 s!("MFCreateVirtualCamera"),
             )
-            .ok_or("this needs Windows 11. On Windows 10, use OBS's Virtual Camera")?;
+            .ok_or(NEEDS_11)?;
             let create: Create = std::mem::transmute(create);
             let class = HSTRING::from(format!("{{{:?}}}", frames::CLASS));
             let mut raw = std::ptr::null_mut();
@@ -125,7 +134,7 @@ impl Camera {
             let camera = Self(IMFVirtualCamera::from_raw(raw));
             camera.0.Start(None).map_err(|e| {
                 if e.code() == REGDB_E_CLASSNOTREG {
-                    "the webcam part isn't installed. Run the PhoneCam installer".to_string()
+                    MISSING.to_string()
                 } else {
                     e.to_string()
                 }

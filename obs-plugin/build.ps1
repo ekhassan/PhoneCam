@@ -18,6 +18,6 @@ if (-not (Test-Path "$obs\libobs\obs-module.h")) {
     $ErrorActionPreference = 'Stop'
 }
 Invoke-Tool "$llvm\llvm-lib.exe" /nologo "/def:$here\obs.def" /machine:x64 "/out:$out\obs.lib"
-Invoke-Tool "$llvm\clang-cl.exe" /nologo /O2 /MT /LD /W4 /WX -fuse-ld=lld "/I$here\shim" /imsvc "$obs\libobs" `
-    "$here\phonecam.c" "/Fo$out\" "/Fe$out\phonecam-obs.dll" /link "$out\obs.lib" dxguid.lib
+Invoke-Tool "$llvm\clang-cl.exe" /nologo /O2 /MT /LD /utf-8 /D_CRT_SECURE_NO_WARNINGS /W4 /WX -fuse-ld=lld "/I$here\shim" /imsvc "$obs\libobs" `
+    "$here\phonecam.c" "/Fo$out\" "/Fe$out\phonecam-obs.dll" /link "$out\obs.lib" dxguid.lib shell32.lib
 Get-Item "$out\phonecam-obs.dll" | Select-Object Name, Length

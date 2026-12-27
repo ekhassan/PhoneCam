@@ -5,7 +5,7 @@ use crate::settings::View;
 use crate::share::{Share, TEXTURES, Times};
 use crate::stats::qpc;
 use std::ffi::c_void;
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::Ordering::{Relaxed, SeqCst};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::*;
@@ -15,7 +15,7 @@ use windows::Win32::Graphics::Dxgi::*;
 use windows::core::{BOOL, Interface, PCSTR, s};
 
 #[repr(C)]
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 struct Picture {
     texture: *mut c_void,
     slice: u32,
@@ -92,7 +92,10 @@ struct Targets {
 
 pub struct Gpu {
     decoder: Option<(Decoder, bool)>,
-    targets: Option<Targets>,
+    /// The decoder's newest picture. It keeps that until the next decode call.
+    picture: Option<Picture>,
+    /// For the cut picture that everyone gets, and for the whole one that only the app shows.
+    targets: [Option<Targets>; 2],
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     colour: ID3D11Buffer,
@@ -228,7 +231,8 @@ impl Gpu {
             context.PSSetConstantBuffers(0, Some(std::slice::from_ref(&colour)));
             Ok(Self {
                 decoder: None,
-                targets: None,
+                picture: None,
+                targets: [None, None],
                 device,
                 context,
                 colour: colour.ok_or("no buffer")?,
@@ -250,6 +254,7 @@ impl Gpu {
     ) -> Res<bool> {
         let size = i32::try_from(data.len())?;
         data.resize(data.len() + PADDING, 0);
+        self.picture = None;
         if self.decoder.as_ref().is_none_or(|d| d.1 != hevc) {
             self.decoder = None;
             let new = unsafe { phonecam_decoder_new(self.device.as_raw(), hevc as i32) };
@@ -268,16 +273,34 @@ impl Gpu {
                 return Err(format!("the graphics card couldn't decode a frame ({error})").into());
             }
         }
-        self.convert(&picture, view, share, t)?;
+        self.picture = Some(picture);
+        self.convert(0, view, share, t)?;
         Ok(true)
     }
 
-    fn convert(&mut self, p: &Picture, view: View, share: &Share, mut t: Times) -> Res<()> {
+    /// Publishes the newest picture once more, without its cut. None stops that.
+    pub fn show_whole(&mut self, view: Option<View>, share: &Share) -> Res<()> {
+        let Some(view) = view else {
+            if self.targets[1].take().is_some() {
+                share.latest.store(0, SeqCst);
+            }
+            return Ok(());
+        };
+        let whole = View {
+            crop: [0; 4],
+            aspect: None,
+            ..view
+        };
+        self.convert(1, whole, share, Times::default())
+    }
+
+    fn convert(&mut self, to: usize, view: View, share: &Share, mut t: Times) -> Res<()> {
+        let p = self.picture.ok_or("no picture")?;
         let (size, [x, y]) = view.map(p.width, p.height);
-        if self.targets.as_ref().is_none_or(|x| x.size != size) {
-            self.targets = Some(self.new_targets(share, size)?);
+        if self.targets[to].as_ref().is_none_or(|x| x.size != size) {
+            self.targets[to] = Some(self.new_targets(share, size)?);
         }
-        let targets = self.targets.as_mut().unwrap();
+        let targets = self.targets[to].as_mut().unwrap();
         unsafe {
             // SAFETY: the decoder keeps its picture until the next decode call.
             let source = ID3D11Texture2D::from_raw_borrowed(&p.texture).ok_or("no picture")?;

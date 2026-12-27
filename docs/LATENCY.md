@@ -164,6 +164,21 @@ the end of every frame came late. The tiny packets push it out. In a ping test, 
 packets came back after 11.1 ms alone and after 1.7 ms with 2 tiny ones behind it. Other phones may
 batch differently.
 
+**Version 0.5 in the installed OBS**, 27 December 2026, Wi-Fi, 720p30, 1:1, 653 pictures each. From
+the phone's timestamps to OBS drawing the picture, in ms:
+
+| Step | Zoom 1, window open: median / 95% | Zoom 3, minimised: median / 95% |
+|---|---|---|
+| Phone | 72.8 / 77.0 | 57.6 / 61.1 |
+| Network | 4.6 / 9.2 | 4.3 / 8.4 |
+| PC | 0.8 / 2.1 | 0.8 / 1.3 |
+| Wait for OBS's next frame | 12.1 / 15.6 | 5.9 / 12.6 |
+| **Total** | **91.9 / 96.9** | **68.8 / 83.6** |
+
+- An earlier run at zoom 1 (734 pictures) gave 84.3 / 98.2. The wait for OBS changes from run to run
+  (5.7 against 12.1), as the phone and OBS don't start their frames together.
+- PC app: 0.7% of the CPU with the window open, 0.4% minimised, and 75 to 79 MB (108 MB private).
+
 ### Still to measure
 
 - The filmed test, at zoom 1 and 3, and with short exposure.

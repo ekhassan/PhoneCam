@@ -13,6 +13,7 @@ import android.util.Log
 import android.util.Size
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.math.min
 
 /** Delays in milliseconds from the start of a frame's exposure. */
 data class Measured(
@@ -40,16 +41,22 @@ data class Percentiles(val p50: Double, val p95: Double, val max: Double) {
 /**
  * Tries every camera mode that could be the fastest on this phone and measures the delay
  * from light to encoded frame. Blocks; call it from a worker thread with the camera
- * permission granted. Returns the fastest mode, or null if none worked.
+ * permission granted. [stop] is asked all the time; [onTest] hears which test starts, of how many.
  */
-class LatencyTuner(private val context: Context, private val log: (String) -> Unit) {
-  fun run(): Mode? {
-    var fastest: Mode? = null
+class LatencyTuner(
+  private val context: Context,
+  private val stop: () -> Boolean,
+  private val onTest: (Int, Int, Mode) -> Unit,
+) {
+  private class Stopped : Exception()
+
+  /** The long test. Returns the fastest mode's result, or null if it was stopped or no mode worked. */
+  fun run(): Measured? {
+    var fastest: Measured? = null
     val report = StringBuilder()
     fun line(text: String) {
       Log.i(TAG, text)
       report.appendLine(text)
-      log(text)
     }
     try {
       Camera(context, backCamera(context.cameraManager)) { line("Camera lost: $it") }.use { camera ->
@@ -63,22 +70,28 @@ class LatencyTuner(private val context: Context, private val log: (String) -> Un
         )
         line("median / 95th percentile / worst, ms")
         val results = mutableListOf<Measured>()
-        fun measure(mode: Mode, seconds: Double): Measured? =
-          try {
+        val modes = modes(chars)
+        var test = 0
+        fun measure(mode: Mode, seconds: Double): Measured? {
+          onTest(++test, modes.size + BEST + 1, mode)
+          return try {
             measure(camera, mode, seconds).also {
               line("$mode: encoded ${it.encoded}, camera ${it.camera}, %.0f fps, exposure %.1f".format(it.fps, it.exposureMs))
             }
+          } catch (e: Stopped) {
+            throw e
           } catch (e: Exception) {
             line("$mode: failed, ${e.message ?: e.javaClass.simpleName}")
             null
           }
+        }
 
-        for (mode in modes(chars)) measure(mode, 2.0)?.let(results::add)
+        for (mode in modes) measure(mode, 2.0)?.let(results::add)
         // The quick pass has few samples, so the best three get a longer run.
         line("-- best three, 10 s each")
-        val best = results.sortedBy { it.encoded.p95 }.take(3).mapNotNull { measure(it.mode, 10.0) }.minByOrNull { it.encoded.p95 }
+        val best = results.sortedBy { it.encoded.p95 }.take(BEST).mapNotNull { measure(it.mode, 10.0) }.minByOrNull { it.encoded.p95 }
         if (best != null) {
-          fastest = best.mode
+          fastest = best
           measure(best.mode.copy(hevc = true), 5.0)
           line("FASTEST: ${best.mode}, 95th percentile %.1f ms".format(best.encoded.p95))
         } else {
@@ -87,6 +100,8 @@ class LatencyTuner(private val context: Context, private val log: (String) -> Un
       }
       val heat = (context.getSystemService(Context.POWER_SERVICE) as PowerManager).currentThermalStatus
       line("heat level at the end: $heat (0 is normal)")
+    } catch (_: Stopped) {
+      return null
     } catch (e: Exception) {
       Log.e(TAG, "test failed", e)
       line("Test failed: ${e.message ?: e.javaClass.simpleName}")
@@ -96,10 +111,15 @@ class LatencyTuner(private val context: Context, private val log: (String) -> Un
   }
 
   /** Only the short pass, for the first start: about 3 seconds per mode. */
-  fun quick(stop: () -> Boolean): Mode? =
+  fun quick(): Mode? =
     Camera(context, backCamera(context.cameraManager)) { Log.w(TAG, "camera lost: $it") }.use { camera ->
-      modes(camera.chars)
-        .mapNotNull { mode -> if (stop()) null else runCatching { measure(camera, mode, 2.0) }.getOrNull() }
+      val modes = modes(camera.chars)
+      modes
+        .mapIndexedNotNull { i, mode ->
+          if (stop()) return@mapIndexedNotNull null
+          onTest(i + 1, modes.size, mode)
+          runCatching { measure(camera, mode, 2.0) }.getOrNull()
+        }
         .onEach { Log.i(TAG, "${it.mode}: encoded ${it.encoded}") }
         .minByOrNull { it.encoded.p95 }
         ?.mode
@@ -125,9 +145,9 @@ class LatencyTuner(private val context: Context, private val log: (String) -> Un
         ageUs?.let { encoded.add(it / 1e3) }
       }
       .use {
-        Thread.sleep(SETTLE_MS)
+        pause(SETTLE_MS)
         listOf(encoded, finished, exposures).forEach { it.clear() }
-        Thread.sleep((seconds * 1000).toLong())
+        pause((seconds * 1000).toLong())
         return Measured(
           mode,
           encoded.size / seconds,
@@ -138,8 +158,20 @@ class LatencyTuner(private val context: Context, private val log: (String) -> Un
       }
   }
 
+  private fun pause(ms: Long) {
+    val end = SystemClock.elapsedRealtime() + ms
+    while (true) {
+      if (stop()) throw Stopped()
+      val left = end - SystemClock.elapsedRealtime()
+      if (left <= 0) return
+      Thread.sleep(min(left, 100))
+    }
+  }
+
   companion object {
     private const val SETTLE_MS = 800L
+    /** How many modes get the longer second test. */
+    private const val BEST = 3
     private val SIZES = listOf(Size(1280, 720), Size(1920, 1080))
 
     /** Every mode worth trying, 720p first. */

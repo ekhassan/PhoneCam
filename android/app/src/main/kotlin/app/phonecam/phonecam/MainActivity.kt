@@ -6,26 +6,24 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
-import android.view.View
 import android.view.WindowManager
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import app.phonecam.phonecam.Choice.Kind.BARE
+import app.phonecam.phonecam.Choice.Kind.MAIN
+import app.phonecam.phonecam.Choice.Kind.PLAIN
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.roundToInt
 
 /**
  * The whole app: pair once, then stream whenever the PC asks, while this screen is open.
  * Nothing on it moves during streaming, because on slow phones screen updates delay the video.
  */
 class MainActivity : Activity() {
-  private lateinit var status: TextView
-  private lateinit var pair: Button
-  private lateinit var test: Button
-  private lateinit var column: LinearLayout
+  private lateinit var screen: Screen
   private var scanner: QrScanner? = null
   private var afterPermission: (() -> Unit)? = null
   private var wifiLock: WifiManager.WifiLock? = null
@@ -36,6 +34,7 @@ class MainActivity : Activity() {
 
   private class Job {
     @Volatile var stop = false
+    @Volatile var skip = false
   }
 
   private val prefs
@@ -44,30 +43,8 @@ class MainActivity : Activity() {
   override fun onCreate(state: Bundle?) {
     super.onCreate(state)
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    val pad = (24 * resources.displayMetrics.density).toInt()
-    status = TextView(this).apply {
-      textSize = 18f
-      setPadding(0, 0, 0, pad)
-      accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-    }
-    pair = Button(this).apply { setOnClickListener { if (scanner == null) scan() else stopScan() } }
-    test = Button(this).apply {
-      text = "Measure camera delay (1 minute)"
-      setOnClickListener { withCamera(::measure) }
-    }
-    column = LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      setPadding(pad, pad, pad, pad)
-      addView(status)
-      addView(pair)
-      addView(test)
-    }
-    setContentView(
-      ScrollView(this).apply {
-        fitsSystemWindows = true
-        addView(column)
-      }
-    )
+    screen = Screen(this, window)
+    setContentView(screen)
     onNewIntent(intent)
   }
 
@@ -95,7 +72,8 @@ class MainActivity : Activity() {
     super.onDestroy()
   }
 
-  private fun say(text: String) = runOnUiThread { if (status.text != text) status.text = text }
+  /** Shows a job's page, unless the job has ended by then. */
+  private fun show(job: Job, page: Page) = runOnUiThread { if (this.job === job) screen.show(page) }
 
   /** Ends the current job. The next one waits for it to let go of the camera. */
   private fun end() {
@@ -127,34 +105,60 @@ class MainActivity : Activity() {
     val next = afterPermission
     afterPermission = null
     if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) next?.invoke()
-    else say("PhoneCam needs the camera permission. You can allow it in the phone's settings.")
+    else screen.show(notAllowed())
   }
+
+  private fun notAllowed() =
+    Page(
+      Skin.ASK,
+      Art.CAUTION,
+      "Camera not allowed",
+      "PhoneCam needs it to send a picture. It goes to your PC and nowhere else.",
+      listOf(
+        Choice("Allow the camera", MAIN) {
+          // After a second no, Android doesn't ask again; then only its settings can allow it.
+          if (shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) withCamera(::listen)
+          else startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        }
+      ),
+    )
 
   // Pairing
 
   private fun scan() = withCamera {
     end()
-    say("Point the phone at the code in PhoneCam on your PC.")
-    pair.text = "Cancel"
-    test.visibility = View.GONE
-    val view = QrScanner(this, ::say) { text ->
-      if (text.startsWith(PREFIX)) runOnUiThread { if (scanner != null) paired(text.removePrefix(PREFIX)) }
-    }
+    val view =
+      QrScanner(this, { runOnUiThread { if (scanner != null) scanFailed(it) } }) { text ->
+        runOnUiThread { if (scanner != null) read(text) }
+      }
     scanner = view
     // The scanner frees the camera when its view goes away; `worker` retries if that takes a moment.
-    column.addView(view)
+    screen.film(view)
+    screen.show(Page(Skin.SCAN, Art.AIM, "Point at the code", choices = listOf(Choice("Cancel", PLAIN, run = ::stopScan))))
+  }
+
+  private fun scanFailed(why: String) {
+    Log.w(TAG, why)
+    screen.film(null)
+    scanner = null
+    screen.show(stopped(::scan))
+  }
+
+  private fun read(code: String) {
+    val hex = code.removePrefix(PREFIX)
+    if (hex != code && parse(hex) != null) paired(hex)
+    else screen.warn("That code isn't from PhoneCam. Scan the one in the PC app.")
   }
 
   private fun paired(hex: String) {
-    if (parse(hex) == null) return say("That code isn't from PhoneCam.")
+    if (parse(hex) == null) return
     prefs.edit().putString("key", hex).apply()
     stopScan()
   }
 
   private fun stopScan() {
-    scanner?.let(column::removeView)
+    screen.film(null)
     scanner = null
-    test.visibility = View.VISIBLE
     listen()
   }
 
@@ -167,26 +171,60 @@ class MainActivity : Activity() {
 
   private fun listen() {
     val key = prefs.getString("key", null)?.let(::parse)
-    pair.text = if (key == null) "Pair with a PC" else "Pair with another PC"
     if (key == null) {
       end()
-      say("Start PhoneCam on your PC. It shows a code; tap Pair and point this phone at it.")
+      val pair = Choice("Pair with a PC", MAIN, R.drawable.scan, ::scan)
+      val privacy = Choice("Privacy", BARE) { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY))) } }
+      screen.show(Page(Skin.PAIR, Art.OFF, "Pair with your PC", "Start PhoneCam on your PC. It shows a code.", listOf(pair, privacy)))
       return
     }
+    screen.show(ready())
     withCamera { begin { stream(it, key) } }
   }
+
+  private fun ready() =
+    Page(
+      Skin.READY,
+      Art.READY,
+      "Ready",
+      "Start PhoneCam on your PC. Same Wi-Fi, or a cable with USB tethering.",
+      listOf(
+        Choice("Pair with another PC", PLAIN, run = ::scan),
+        Choice("Measure the camera", BARE) { withCamera(::measure) },
+      ),
+    )
+
+  private fun stopped(again: () -> Unit) =
+    Page(
+      Skin.STOP,
+      Art.ERROR,
+      STOPPED,
+      "Another app may be using it. Close it, then try again.",
+      listOf(Choice("Try again", MAIN, run = again)),
+    )
+
+  private fun name(mode: Mode) = "${mode.size.height}p, ${mode.fps} fps"
 
   private fun stream(job: Job, key: ByteArray) {
     val fastest = FastestMode(this)
     if (!fastest.known) {
-      say("Finding this phone's fastest camera mode. This takes up to a minute, only once.")
-      runCatching { retry { LatencyTuner(applicationContext) {}.quick { job.stop } } }
+      val skip = listOf(Choice("Skip", BARE) { job.skip = true })
+      val tuner =
+        LatencyTuner(applicationContext, { job.stop || job.skip }) { test, of, _ ->
+          val text = "Mode $test of $of. This takes up to a minute, only once."
+          show(job, Page(Skin.WORK, Art.STEP, "Finding your fastest mode", text, skip, (test - 1f) / of))
+        }
+      runCatching { retry { tuner.quick() } }
         .onSuccess { if (it != null && !job.stop) fastest.save(it) }
         .onFailure { Log.w(TAG, "no fastest mode", it) } // streaming then uses a good guess
       if (job.stop) return
     }
-    if (!Core.open(key)) return say("The network port is in use. Close other PhoneCam apps and try again.")
-    say(WAITING)
+    if (!Core.open(key)) {
+      val again = listOf(Choice("Try again", MAIN, run = ::listen))
+      val text = "Close other phone camera apps, then try again."
+      return show(job, Page(Skin.STOP, Art.ERROR, "Another app is in the way", text, again))
+    }
+    show(job, ready())
     val lost = AtomicReference<String>()
     var camera: Camera? = null
     var capture: Capture? = null
@@ -216,7 +254,7 @@ class MainActivity : Activity() {
         Core.send(buffer, offset, size, age ?: 0, isKey, mode.hevc)
       }
       Log.i(TAG, "streaming $mode from camera $id")
-      say("Sending video to your PC (${mode.size.height}p, ${mode.fps} fps). Keep this screen open.")
+      show(job, Page(Skin.SEND, Art.ON, "Sending", "${name(mode)}. Keep this screen open."))
       dim(true)
     }
     fun change(wanted: Controls) {
@@ -245,7 +283,7 @@ class MainActivity : Activity() {
           Core.DISCONNECTED -> {
             stopCamera()
             tell("")
-            say(WAITING)
+            show(job, ready())
           }
           Core.KEYFRAME -> capture?.requestKeyframe()
         }
@@ -253,7 +291,11 @@ class MainActivity : Activity() {
       }
     } catch (e: Exception) {
       Log.w(TAG, "streaming stopped", e)
-      say("The camera stopped: ${e.message}. Close other camera apps, then reopen PhoneCam.")
+      show(job, stopped(::listen))
+      stopCamera()
+      // The PC hears this with its next pings, five a second, and can then say what happened.
+      tell("", STOPPED)
+      if (!job.stop) Thread.sleep(600)
     } finally {
       stopCamera()
       Core.close()
@@ -266,17 +308,29 @@ class MainActivity : Activity() {
     return action()
   }
 
-  private fun measure() = begin {
-    runOnUiThread { listOf(pair, test).forEach { it.isEnabled = false } }
-    val lines = StringBuilder()
-    LatencyTuner(applicationContext) { line -> say(lines.appendLine(line).toString()) }.run()?.let(FastestMode(this)::save)
-    runOnUiThread {
-      listOf(pair, test).forEach { it.isEnabled = true }
+  private fun measure() = begin { job ->
+    val stop = listOf(Choice("Stop", PLAIN, run = ::listen))
+    val best =
+      LatencyTuner(applicationContext, { job.stop }) { test, of, mode ->
+          val text = "Test $test of $of: ${name(mode)}. Leave the phone alone for a moment."
+          show(job, Page(Skin.WORK, Art.STEP, "Measuring", text, stop, (test - 1f) / of))
+        }
+        .run()
+    if (best == null) {
+      val text = "The camera didn't answer. Restart the phone, then measure again."
+      val choices = listOf(Choice("Measure again", MAIN, run = ::measure), Choice("Not now", BARE, run = ::listen))
+      return@begin show(job, Page(Skin.STOP, Art.ERROR, "No answer", text, choices))
     }
+    FastestMode(this).save(best.mode)
+    val title = "${best.encoded.p95.roundToInt()} ms at ${name(best.mode)}"
+    val text = "That is the fastest this camera can do. PhoneCam uses it from now on."
+    show(job, Page(Skin.DONE, Art.OK, title, text, listOf(Choice("Done", MAIN, run = ::listen))))
   }
 
   private companion object {
     const val PREFIX = "PHONECAM1:"
-    const val WAITING = "Ready. Start PhoneCam on your PC. Use the same Wi-Fi, or a cable with USB tethering on."
+    /** The PC looks for these words; see desktop/src/engine.rs. */
+    const val STOPPED = "The camera stopped"
+    const val PRIVACY = "https://github.com/ekhassan/PhoneCam/blob/main/docs/PRIVACY.md"
   }
 }

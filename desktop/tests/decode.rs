@@ -89,6 +89,34 @@ fn a_turned_and_cropped_picture() {
     }
 }
 
+/// The app shows the uncut picture next to the cut one while the user changes the cut.
+#[test]
+fn the_whole_picture_comes_along() {
+    use std::sync::atomic::Ordering::Acquire;
+    let cut = Share::open("Local\\PhoneCam.test3").unwrap();
+    let whole = Share::open("Local\\PhoneCam.test4").unwrap();
+    let mut gpu = Gpu::new(0).unwrap();
+    let view = View {
+        turns: 1,
+        mirror: false,
+        crop: [10, 0, 0, 0],
+        aspect: Some((1, 1)),
+    };
+    let first = frames(include_bytes!("clip.h264")).remove(0);
+    gpu.show(first, false, view, &cut, Times::default())
+        .unwrap();
+    gpu.show_whole(Some(view), &whole).unwrap();
+    let size = |share: &Share| {
+        let id = share.latest.load(Acquire);
+        let (w, h, _) = Reader::open(share).unwrap().read(id).unwrap();
+        (w, h)
+    };
+    assert_eq!((size(&cut), size(&whole)), ((648, 648), (720, 1280)));
+    gpu.show_whole(None, &whole).unwrap();
+    assert_eq!(whole.latest.load(Acquire), 0);
+    assert_ne!(cut.latest.load(Acquire), 0);
+}
+
 /// Not a check by itself: feeds the clip to a running OBS for 12 seconds, to see its colours
 /// there. `cargo test --release --test decode feed_obs -- --ignored`
 #[test]

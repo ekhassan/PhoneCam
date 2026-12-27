@@ -10,7 +10,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="PhoneCam"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        android:theme="@style/PhoneCam">
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"

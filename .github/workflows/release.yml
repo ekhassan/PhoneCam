@@ -1,0 +1,212 @@
+# Builds and tests both apps. On a push to main it also releases them as the next version, with
+# the changelog. How it decides on the version is in .github/changelog.py.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Releases wait for each other. A newer push replaces a waiting one and includes its commits.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.changelog.outputs.version }}
+      release: ${{ steps.changelog.outputs.release == 'true' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decide the version and write the changelog
+        id: changelog
+        run: |
+          python3 .github/changelog.py --test
+          python3 .github/changelog.py
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Check that the third-party licences are up to date
+        run: |
+          python3 installer/licences.py
+          git diff --exit-code --stat -- '*LICENSE-third-party.txt' || {
+            echo "::error::Cargo.lock changed. Run: python installer/licences.py"; exit 1; }
+      - name: Check that the signing key is there
+        if: steps.changelog.outputs.release == 'true' && github.ref == 'refs/heads/main'
+        env:
+          HAS_KEY: ${{ secrets.ANDROID_KEYSTORE != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+        run: |
+          [ "$HAS_KEY" = true ] || {
+            echo "::error::The Android signing key is missing. Run android/make-key.ps1, then re-run this."; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: changelog
+          path: |
+            CHANGELOG.md
+            notes.md
+
+  ffmpeg:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: ffmpeg/out
+          key: ffmpeg-${{ hashFiles('ffmpeg/build.sh') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: bash ffmpeg/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg
+          path: ffmpeg/out
+
+  windows:
+    needs: [version, ffmpeg]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env: # LLVM, as on the PC where PhoneCam is developed
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: C:\Program Files\LLVM\bin\lld-link.exe
+      CC_x86_64_pc_windows_msvc: C:\Program Files\LLVM\bin\clang-cl.exe
+      AR_x86_64_pc_windows_msvc: C:\Program Files\LLVM\bin\llvm-lib.exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: changelog
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg
+          path: ffmpeg/out
+      - name: Add the video parts that Windows Server leaves out
+        run: Install-WindowsFeature Server-Media-Foundation
+      - name: Test
+        run: |
+          cargo fmt --all --check
+          if ($LASTEXITCODE) { exit 1 }
+          # Not desktop/tests: they need a graphics card that decodes video.
+          cargo test --locked --release -p phonecam-core -p phonecam-vcam
+          if ($LASTEXITCODE) { exit 1 }
+          cargo test --locked --release -p phonecam-desktop --lib
+      - name: Build the OBS plugin
+        run: powershell -ExecutionPolicy Bypass -File obs-plugin\build.ps1
+      - name: Build the installer
+        env:
+          ISCC: C:\Program Files (x86)\Inno Setup 6\ISCC.exe
+        run: powershell -ExecutionPolicy Bypass -File installer\build.ps1
+      - name: Install, update and remove it
+        run: powershell -ExecutionPolicy Bypass -File installer\test.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: target/installer/PhoneCam-setup.exe
+
+  android:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: changelog
+      - name: Install the tools
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          cargo install cargo-ndk --version 4.1.2 --locked
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "platforms;android-36" > /dev/null
+      - name: Build
+        env:
+          KEYSTORE: ${{ needs.version.outputs.release == 'true' && secrets.ANDROID_KEYSTORE || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ needs.version.outputs.release == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+        working-directory: android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          if [ -n "$KEYSTORE" ]; then
+            export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/key.p12"
+            trap 'rm -f "$ANDROID_KEYSTORE_FILE"' EXIT
+            base64 -d <<< "$KEYSTORE" > "$ANDROID_KEYSTORE_FILE"
+          fi
+          unset KEYSTORE
+          ./gradlew --no-daemon lint assembleRelease bundleRelease
+          mv app/build/outputs/apk/release/app-release.apk PhoneCam.apk
+          mv app/build/outputs/bundle/release/app-release.aab PhoneCam.aab
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: android/PhoneCam.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: google-play
+          path: android/PhoneCam.aab
+
+  release:
+    needs: [version, ffmpeg, windows, android]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: v${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: changelog
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{windows,android,ffmpeg}"
+          merge-multiple: true
+          path: files
+      - name: Collect the files
+        run: |
+          mkdir out
+          mv files/PhoneCam-setup.exe files/PhoneCam.apk files/ffmpeg-source.tar.xz out/
+          (cd out && sha256sum -- PhoneCam* ffmpeg* > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          cat >> notes.md <<'END'
+
+          ### Download
+
+          - **Windows 10 and 11:** `PhoneCam-setup.exe`, with the OBS plugin and the webcam. It isn't
+            signed yet, so Windows may warn; press **More info**, then **Run anyway**.
+          - **Android 10 and later:** `PhoneCam.apk`
+          - `ffmpeg-source.tar.xz` is only the source code of the video decoder inside.
+          END
+      - name: Prove that these files come from this repository
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: out/SHA256SUMS.txt
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md
+          git diff --cached --quiet || git commit -qm "chore: changelog of $TAG"
+          # A second attempt finds its tag already there.
+          git ls-remote --exit-code origin "refs/tags/$TAG" || { git tag "$TAG"; git push origin "$TAG"; }
+          gh release create "$TAG" --verify-tag --title "PhoneCam ${TAG#v}" --notes-file notes.md out/*
+          # Puts the changelog on main, also when somebody pushed in the meantime.
+          git push origin HEAD:main || { git fetch origin main && git rebase origin/main && git push origin HEAD:main; }

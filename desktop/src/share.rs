@@ -1,5 +1,6 @@
 //! The memory shared with the OBS plugin. Mirrors obs-plugin/share.h.
 
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering::*};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Memory::*;
@@ -41,29 +42,40 @@ pub struct Times {
     pub drawn: i64,
 }
 
-pub struct Share {
+/// Something that can live in shared memory.
+///
+/// # Safety
+/// It must consist of atomics only, with a fixed layout, and be valid when all bytes are zero.
+pub unsafe trait Plain {}
+// SAFETY: atomics in a repr(C) struct.
+unsafe impl Plain for Layout {}
+
+pub struct Shared<T> {
     mapping: HANDLE,
     view: MEMORY_MAPPED_VIEW_ADDRESS,
+    inside: PhantomData<T>,
 }
 
-// SAFETY: the view stays mapped for the value's life, and every field is atomic.
-unsafe impl Send for Share {}
-unsafe impl Sync for Share {}
+pub type Share = Shared<Layout>;
 
-impl std::ops::Deref for Share {
-    type Target = Layout;
-    fn deref(&self) -> &Layout {
+// SAFETY: the view stays mapped for the value's life, and every field is atomic.
+unsafe impl<T: Plain> Send for Shared<T> {}
+unsafe impl<T: Plain> Sync for Shared<T> {}
+
+impl<T: Plain> std::ops::Deref for Shared<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
         // SAFETY: mapped with this size, page-aligned, starts zeroed, only atomics inside.
         unsafe { &*self.view.Value.cast() }
     }
 }
 
-impl Share {
+impl<T: Plain> Shared<T> {
     /// Opens the memory, or creates it empty.
     pub fn open(name: &str) -> windows::core::Result<Self> {
         let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
         unsafe {
-            let size = size_of::<Layout>();
+            let size = size_of::<T>();
             let mapping = CreateFileMappingW(
                 INVALID_HANDLE_VALUE,
                 None,
@@ -78,10 +90,16 @@ impl Share {
                 let _ = CloseHandle(mapping);
                 return Err(error);
             }
-            Ok(Self { mapping, view })
+            Ok(Self {
+                mapping,
+                view,
+                inside: PhantomData,
+            })
         }
     }
+}
 
+impl Share {
     /// Announces new textures. The first `publish` after it makes them visible.
     /// Returns the id before the first frame.
     pub fn replace_textures(&self, handles: [u32; TEXTURES], width: u32, height: u32) -> i64 {
@@ -124,7 +142,7 @@ impl Share {
     }
 }
 
-impl Drop for Share {
+impl<T> Drop for Shared<T> {
     fn drop(&mut self) {
         unsafe {
             let _ = UnmapViewOfFile(self.view);

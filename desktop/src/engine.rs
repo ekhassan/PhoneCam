@@ -1,6 +1,7 @@
 //! Everything behind the window: finds the phone, decodes its video, shares it with OBS and the
 //! webcam, and keeps a status for the window to show.
 
+use crate::control::{self, Control};
 use crate::gpu::Gpu;
 use crate::settings::{PhoneInfo, Settings};
 use crate::share::{Share, Times};
@@ -26,17 +27,50 @@ pub struct Status {
     pub cable: Option<net::Cable>,
     pub info: PhoneInfo,
     pub speed: Option<Speed>,
-    /// Something the user should know. Cleared by the next connection.
-    pub problem: Option<String>,
-    pub webcam: String,
+    /// Why there is no phone any more.
+    pub lost: Lost,
+    /// Something the user should know, and what the computer said about it. Cleared by the next
+    /// connection, or when it is over.
+    pub problem: Option<(About, String)>,
+    pub webcam: Webcam,
     pub test: Test,
+    /// Windows is asking about the cable's internet.
+    pub asking: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum About {
+    Network,
+    Video,
+    Webcam,
+    Settings,
+    Code,
+    Internet,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Lost {
+    #[default]
+    No,
+    Phone,
+    /// The phone said that its camera stopped, then hung up.
+    Camera,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum Webcam {
+    #[default]
+    Off,
+    Starting,
+    On,
+    Failed(String),
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub enum Test {
     #[default]
     None,
-    Running,
+    Running(Instant),
     /// The median and the 95th percentile in ms, or why there is no result.
     Done(Result<(f64, f64), String>),
 }
@@ -69,6 +103,11 @@ pub struct Engine {
     pub settings: Mutex<Settings>,
     pub status: Mutex<Status>,
     pub share: Share,
+    /// The picture without its cut, for changing the cut. Only made while `want_whole` is set.
+    pub whole: Share,
+    pub want_whole: AtomicBool,
+    pub retry_webcam: AtomicBool,
+    pub stop_test: AtomicBool,
     pub(crate) stop: AtomicBool,
     key: Mutex<Key>,
     new_key: AtomicBool,
@@ -89,42 +128,65 @@ impl Engine {
         settings: Settings,
         key: Key,
         tell: impl Fn(News) + Send + Sync + 'static,
-    ) -> Running {
-        let engine = Arc::new(Self {
-            settings: Mutex::new(settings),
-            status: Mutex::default(),
-            share,
-            stop: AtomicBool::new(false),
-            key: Mutex::new(key),
-            new_key: AtomicBool::new(false),
-            broken: AtomicBool::new(false),
-            tell: Box::new(tell),
-        });
+    ) -> Res<Running> {
+        let engine = Arc::new(Self::idle(share, settings, key, tell)?);
         net::watch();
         let (tx, rx) = channel();
         let e = engine.clone();
         let webcam = std::thread::spawn(move || webcam::run(&e, &e.share));
         let watcher = webcam.thread().clone();
         let e = engine.clone();
-        let decoder = std::thread::spawn(move || e.decode(rx, &watcher));
+        let control = Control::open(control::NAME)?;
+        let decoder = std::thread::spawn(move || e.decode(rx, &watcher, control));
         let e = engine.clone();
         let network = std::thread::spawn(move || {
             while !e.stop.load(Relaxed) {
                 if let Err(error) = e.receive(&tx) {
-                    e.change(|s| s.problem = Some(format!("The network failed: {error}")));
+                    e.change(|s| s.problem = Some((About::Network, error.to_string())));
                     std::thread::sleep(Duration::from_secs(1));
                 }
             }
         });
-        Running {
+        Ok(Running {
             engine,
             threads: vec![network, decoder, webcam],
-        }
+        })
+    }
+
+    /// An engine that does nothing yet.
+    pub(crate) fn idle(
+        share: Share,
+        settings: Settings,
+        key: Key,
+        tell: impl Fn(News) + Send + Sync + 'static,
+    ) -> Res<Self> {
+        Ok(Self {
+            settings: Mutex::new(settings),
+            status: Mutex::default(),
+            share,
+            whole: Share::open("Local\\PhoneCam.1.whole")?,
+            want_whole: AtomicBool::new(false),
+            retry_webcam: AtomicBool::new(false),
+            stop_test: AtomicBool::new(false),
+            stop: AtomicBool::new(false),
+            key: Mutex::new(key),
+            new_key: AtomicBool::new(false),
+            broken: AtomicBool::new(false),
+            tell: Box::new(tell),
+        })
     }
 
     pub(crate) fn change(&self, change: impl FnOnce(&mut Status)) {
         change(&mut self.status.lock().unwrap());
         (self.tell)(News::Status);
+    }
+
+    /// Takes a problem back once it is over.
+    fn solved(&self, about: About) {
+        let is = |s: &Status| s.problem.as_ref().is_some_and(|p| p.0 == about);
+        if is(&self.status.lock().unwrap()) {
+            self.change(|s| s.problem = None);
+        }
     }
 
     /// Phones paired with the old key can't connect any more.
@@ -139,32 +201,47 @@ impl Engine {
 
     /// Films the screen to measure the real delay up to OBS. The result goes into the status.
     pub fn test_delay(self: &Arc<Self>) {
-        self.change(|s| s.test = Test::Running);
+        self.stop_test.store(false, SeqCst);
+        self.change(|s| s.test = Test::Running(Instant::now()));
         let e = self.clone();
         std::thread::spawn(move || {
-            let result = delay::our_video()
-                .and_then(|video| delay::measure("PhoneCam", video, 20, true, |_| {}))
+            let stopping = e.clone();
+            let video = delay::our_video().map(|mut video| -> delay::Source {
+                Box::new(move |out| match stopping.stop_test.load(Relaxed) {
+                    true => Err("stopped".into()),
+                    false => video(out),
+                })
+            });
+            let result = video
+                .and_then(|video| delay::measure("PhoneCam", video, TEST_SECONDS, true, |_| {}))
                 .map_err(|error| error.to_string());
             if let Ok((_, p95)) = result {
                 let what = e.status.lock().unwrap().info.tested_as();
                 e.settings.lock().unwrap().tested = Some((p95, what));
             }
-            e.change(|s| s.test = Test::Done(result));
+            let stopped = result.is_err() && e.stop_test.load(Relaxed);
+            e.change(|s| {
+                s.test = if stopped {
+                    Test::None
+                } else {
+                    Test::Done(result)
+                }
+            });
         });
     }
 
     /// Allows or stops Windows using the phone's internet over the cable, once the user agrees.
     pub fn allow_internet(self: &Arc<Self>, cable: net::Cable, allow: bool) {
         let e = self.clone();
+        self.status.lock().unwrap().asking = true;
         std::thread::spawn(move || {
             let failed = net::allow_internet(cable, allow).err();
             let networks = net::networks();
             e.change(|s| {
+                s.asking = false;
                 s.cable = s.phone.and_then(|phone| net::cable(&networks, phone));
                 if let Some(error) = failed {
-                    s.problem = Some(format!(
-                        "The cable's internet setting is unchanged: {error}"
-                    ));
+                    s.problem = Some((About::Internet, error.to_string()));
                 }
             });
         });
@@ -198,6 +275,7 @@ impl Engine {
             text.into_bytes()
         };
         let mut connected = false;
+        let mut started = Some(Instant::now());
         // The USB networks that were there when the phone was found another way.
         let mut tried: Option<Vec<Ipv4Addr>> = None;
         let usb = || {
@@ -218,6 +296,10 @@ impl Engine {
             }
             if let Some(event) = event {
                 let _ = tx.send((event, qpc()));
+            }
+            if started.is_some_and(|at| at.elapsed() > Duration::from_secs(2)) {
+                started = None;
+                self.solved(About::Network);
             }
             // A cable plugged in later takes over from Wi-Fi: search again, there first.
             let new_cable = connected
@@ -241,12 +323,13 @@ impl Engine {
     }
 
     /// Decodes and publishes frames until the network thread ends.
-    fn decode(&self, events: Receiver<(Event, i64)>, watcher: &Thread) {
+    fn decode(&self, events: Receiver<(Event, i64)>, watcher: &Thread, mut control: Control) {
         // With the graphics card that was asked for when it was made.
         let mut gpu: Option<(Gpu, i64)> = None;
         let mut meter = Meter::default();
         loop {
             self.share.alive.store(qpc(), Release);
+            self.serve(&mut control);
             let (event, received) = match events.recv_timeout(Duration::from_millis(100)) {
                 Ok(event) => event,
                 Err(RecvTimeoutError::Timeout) => continue,
@@ -258,15 +341,22 @@ impl Engine {
                     let cable = net::cable(&net::networks(), phone.ip());
                     self.change(|s| {
                         (s.phone, s.cable) = (Some(phone.ip()), cable);
+                        s.lost = Lost::No;
                         s.problem = None;
                     });
                 }
                 Event::Disconnected => {
                     self.share.latest.store(0, SeqCst);
+                    self.whole.latest.store(0, SeqCst);
                     gpu = None;
                     self.settings.lock().unwrap().forget_moment();
                     self.change(|s| {
                         (s.phone, s.cable, s.speed) = (None, None, None);
+                        s.lost = if s.info.error.starts_with(CAMERA_STOPPED) {
+                            Lost::Camera
+                        } else {
+                            Lost::Phone
+                        };
                         s.info = PhoneInfo::default();
                     });
                 }
@@ -279,6 +369,7 @@ impl Engine {
                         watcher.unpark();
                         (self.tell)(News::Picture);
                         if let Some(speed) = meter.add(&self.share, seen) {
+                            self.solved(About::Video);
                             self.change(|s| s.speed = Some(speed));
                         }
                     }
@@ -286,12 +377,29 @@ impl Engine {
                     Err(e) => {
                         gpu = None;
                         self.broken.store(true, Relaxed);
-                        self.change(|s| s.problem = Some(format!("Can't show the video: {e}")));
+                        self.change(|s| s.problem = Some((About::Video, e.to_string())));
                     }
                 },
             }
         }
         self.share.latest.store(0, SeqCst);
+    }
+
+    /// Follows the changes made in OBS and shows it the settings.
+    fn serve(&self, control: &mut Control) {
+        let asks = control.asks();
+        let text = {
+            let status = self.status.lock().unwrap();
+            let mut settings = self.settings.lock().unwrap();
+            for line in &asks {
+                settings.ask(line, &status.info);
+            }
+            control::describe(&settings, &status)
+        };
+        control.show(text);
+        if !asks.is_empty() {
+            (self.tell)(News::Status);
+        }
     }
 
     /// None means a fresh keyframe is needed first.
@@ -327,6 +435,11 @@ impl Engine {
         let bytes = frame.data.len();
         let gpu = &mut gpu.as_mut().unwrap().0;
         let shown = gpu.show(frame.data, frame.hevc, view, &self.share, times)?;
+        if shown {
+            // After the picture went out, so this delays nothing.
+            let whole = self.want_whole.load(Relaxed).then_some(view);
+            let _ = gpu.show_whole(whole, &self.whole);
+        }
         Ok(Some(Seen {
             bytes,
             dropped,
@@ -334,6 +447,10 @@ impl Engine {
         }))
     }
 }
+
+pub const TEST_SECONDS: u64 = 20;
+/// What the phone says before it hangs up; MainActivity.kt writes it.
+const CAMERA_STOPPED: &str = "The camera stopped";
 
 impl PhoneInfo {
     /// Names what a delay test was for: another phone or camera mode needs its own test.

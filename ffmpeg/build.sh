@@ -9,13 +9,17 @@ set -euo pipefail
 FFMPEG_TAG=n8.1.4
 FFMPEG_COMMIT=b591b1fc0f69af869a2462963b96ef8aeeb456b6
 MINGW=llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64
+MINGW_SHA256=7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be
 OUT="$(cd "$(dirname "$0")" && pwd)/out"
 WORK="${WORK:-$HOME/.cache/phonecam-ffmpeg}"
 
 mkdir -p "$WORK"
 cd "$WORK"
 if [ ! -d "$MINGW" ]; then
-  curl -fsSL "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$MINGW.tar.xz" | tar xJ
+  curl -fsSLO "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$MINGW.tar.xz"
+  echo "$MINGW_SHA256  $MINGW.tar.xz" | sha256sum -c -
+  tar xJf "$MINGW.tar.xz"
+  rm "$MINGW.tar.xz"
 fi
 if [ ! -d src ]; then
   git clone -q --depth 1 -b "$FFMPEG_TAG" https://github.com/FFmpeg/FFmpeg.git src
@@ -50,4 +54,6 @@ cp -r "$WORK/install/include" "$OUT/"
 cp "$WORK/install/bin/"av*-*.dll "$WORK/src/COPYING.LGPLv2.1" "$OUT/"
 for lib in avcodec avutil; do cp "$WORK/install/lib/lib$lib.dll.a" "$OUT/$lib.lib"; done
 x86_64-w64-mingw32-strip "$OUT"/*.dll
+# The LGPL asks for the source next to the DLLs; every release carries it.
+git -C "$WORK/src" archive --prefix="ffmpeg-$FFMPEG_TAG/" HEAD | xz -T0 >"$OUT/ffmpeg-source.tar.xz"
 ls -l "$OUT"

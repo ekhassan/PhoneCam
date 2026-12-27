@@ -1,6 +1,11 @@
+<!-- A phone on top of a PC screen, where a webcam sits. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M34,42h28a4,4 0,0 1,4 4v16a4,4 0,0 1,-4 4h-28a4,4 0,0 1,-4 -4v-16a4,4 0,0 1,4 -4zM69,50l10,-6v20l-10,-6z"/>
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.75" android:scaleY="0.75">
+        <path android:fillColor="#A3BBE7"
+            android:pathData="M23,53A9,9 0,0 1,29.16 44.46A12.5,12.5 0,0 0,41.5 55H66.5A12.5,12.5 0,0 0,78.84 44.46A9,9 0,0 1,85 53V74A9,9 0,0 1,76 83H32A9,9 0,0 1,23 74Z"/>
+        <path android:fillColor="#F8FAFE" android:fillType="evenOdd"
+            android:pathData="M41.5,25H66.5A8.5,8.5 0,0 1,75 33.5V42.5A8.5,8.5 0,0 1,66.5 51H41.5A8.5,8.5 0,0 1,33 42.5V33.5A8.5,8.5 0,0 1,41.5 25ZM46.5,38a7.5,7.5 0,1 0,15 0a7.5,7.5 0,1 0,-15 0ZM51,38a3,3 0,1 0,6 0a3,3 0,1 0,-6 0Z"/>
+    </group>
 </vector>
