@@ -1,0 +1,20 @@
+LIBRARY obs.dll
+EXPORTS
+  blog
+  bfree
+  bmalloc
+  bzalloc
+  obs_enter_graphics
+  obs_leave_graphics
+  obs_get_base_effect
+  obs_register_source_s
+  gs_draw_sprite
+  gs_effect_get_param_by_name
+  gs_effect_loop
+  gs_effect_set_texture_srgb
+  gs_enable_framebuffer_srgb
+  gs_framebuffer_srgb_enabled
+  gs_get_device_obj
+  gs_get_device_type
+  gs_texture_destroy
+  gs_texture_open_shared

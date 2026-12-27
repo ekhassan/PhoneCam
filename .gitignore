@@ -1,0 +1,4 @@
+/target
+/.cargo/
+/ffmpeg/out/
+/obs-plugin/out/

@@ -1,0 +1,459 @@
+//! The user's settings and the phone's description of itself, both as `name=value` lines.
+//! android/.../Controls.kt reads and writes the phone's side of them.
+
+use crate::Res;
+use phonecam_core::crypto::{Key, new_key};
+use std::path::PathBuf;
+
+/// How the picture is turned before anyone sees it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct View {
+    /// Clockwise quarter turns.
+    pub turns: u8,
+    pub mirror: bool,
+    /// Percent cut from the left, right, top and bottom of the turned picture.
+    pub crop: [u8; 4],
+    /// Width and height of the shape cut from the middle of what `crop` leaves; None keeps it all.
+    pub aspect: Option<(u8, u8)>,
+}
+
+pub const MAX_CROP: u8 = 45;
+
+/// The shapes offered, and what each is good for.
+pub const ASPECTS: [((u8, u8), &str); 6] = [
+    ((16, 9), "YouTube, Twitch, Zoom"),
+    ((9, 16), "TikTok, Shorts, Reels"),
+    ((1, 1), "square"),
+    ((4, 5), "Instagram portrait"),
+    ((4, 3), "classic"),
+    ((21, 9), "cinema"),
+];
+
+impl View {
+    /// Output size for a `w` x `h` picture, and the rows that turn an output pixel (x, y, 1)
+    /// into the source pixel to show there.
+    pub fn map(&self, w: u32, h: u32) -> ((u32, u32), [[f32; 3]; 2]) {
+        let (tw, th) = if self.turns % 2 == 1 { (h, w) } else { (w, h) };
+        // Even, so colour stays aligned.
+        let cut = |size: u32, percent: u8| size * percent.min(MAX_CROP) as u32 / 100 / 2 * 2;
+        let [left, right, top, bottom] = [
+            cut(tw, self.crop[0]),
+            cut(tw, self.crop[1]),
+            cut(th, self.crop[2]),
+            cut(th, self.crop[3]),
+        ];
+        let (mut left, mut top) = (left, top);
+        let (mut width, mut height) = (tw - left - right, th - top - bottom);
+        if let Some((across, down)) = self.aspect {
+            let (across, down) = (across as u32, down as u32);
+            let shape = (
+                width.min(height * across / down) / 2 * 2,
+                height.min(width * down / across) / 2 * 2,
+            );
+            left += (width - shape.0) / 4 * 2;
+            top += (height - shape.1) / 4 * 2;
+            (width, height) = shape;
+        }
+        // The turned picture's x and y, from an output pixel.
+        let x = if self.mirror {
+            [-1.0, 0.0, (tw - left) as f32]
+        } else {
+            [1.0, 0.0, left as f32]
+        };
+        let y = [0.0, 1.0, top as f32];
+        let from_end = |v: [f32; 3], size: u32| [-v[0], -v[1], size as f32 - v[2]];
+        let rows = match self.turns % 4 {
+            0 => [x, y],
+            1 => [y, from_end(x, h)],
+            2 => [from_end(x, w), from_end(y, h)],
+            _ => [from_end(y, w), x],
+        };
+        ((width, height), rows)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    pub camera: String,
+    /// "1280x720@30", or "auto" for the phone's fastest mode.
+    pub size: String,
+    pub hevc: bool,
+    pub mbps: u32,
+    pub torch: bool,
+    pub zoom: f32,
+    pub brightness: i32,
+    pub lock_focus: bool,
+    pub lock_exposure: bool,
+    pub view: View,
+    /// Where to look for the phone if the network blocks the search; empty to search.
+    pub address: String,
+    pub preview: bool,
+    pub webcam: bool,
+    /// The last filmed delay test: 95th percentile in ms, and the phone and mode it was for.
+    pub tested: Option<(f64, String)>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            camera: String::new(),
+            size: "auto".into(),
+            hevc: false,
+            mbps: 8,
+            torch: false,
+            zoom: 1.0,
+            brightness: 0,
+            lock_focus: false,
+            lock_exposure: false,
+            view: View::default(),
+            address: String::new(),
+            preview: true,
+            webcam: false,
+            tested: None,
+        }
+    }
+}
+
+impl Settings {
+    /// What the phone needs to know.
+    pub fn for_phone(&self) -> String {
+        let flag = |on: bool| on as u8;
+        format!(
+            "camera={}\nsize={}\nhevc={}\nmbps={}\ntorch={}\nzoom={}\nbrightness={}\n\
+             lock_focus={}\nlock_exposure={}",
+            self.camera,
+            self.size,
+            flag(self.hevc),
+            self.mbps,
+            flag(self.torch),
+            self.zoom,
+            self.brightness,
+            flag(self.lock_focus),
+            flag(self.lock_exposure),
+        )
+    }
+
+    /// The light and the locks belong to one moment, so they are never remembered.
+    pub fn forget_moment(&mut self) {
+        (self.torch, self.lock_focus, self.lock_exposure) = (false, false, false);
+    }
+
+    fn to_text(&self) -> String {
+        let [left, right, top, bottom] = self.view.crop;
+        let mut kept = self.clone();
+        kept.forget_moment();
+        let mut text = format!(
+            "{}\nturns={}\nmirror={}\ncrop={left},{right},{top},{bottom}\naddress={}\n\
+             preview={}\nwebcam={}",
+            kept.for_phone(),
+            self.view.turns,
+            self.view.mirror as u8,
+            self.address,
+            self.preview as u8,
+            self.webcam as u8,
+        );
+        if let Some((across, down)) = self.view.aspect {
+            text += &format!("\naspect={across}:{down}");
+        }
+        if let Some((ms, what)) = &self.tested {
+            text += &format!("\ntested={ms:.1},{what}");
+        }
+        text
+    }
+
+    /// Anything missing or damaged keeps its default.
+    fn from_text(text: &str) -> Self {
+        let mut s = Self::default();
+        for (name, value) in lines(text) {
+            let on = value == "1";
+            match name {
+                "camera" => s.camera = value.into(),
+                "size" => s.size = value.into(),
+                "hevc" => s.hevc = on,
+                "mbps" => s.mbps = value.parse().map_or(s.mbps, |v: u32| v.clamp(1, 50)),
+                "zoom" => s.zoom = finite(value).unwrap_or(s.zoom),
+                "brightness" => s.brightness = value.parse().unwrap_or(0),
+                "turns" => s.view.turns = value.parse().map_or(0, |t: u8| t % 4),
+                "mirror" => s.view.mirror = on,
+                "crop" => {
+                    for (slot, v) in s.view.crop.iter_mut().zip(value.split(',')) {
+                        *slot = v.parse().map_or(0, |v: u8| v.min(MAX_CROP));
+                    }
+                }
+                "aspect" => {
+                    let mut known = ASPECTS.iter().map(|a| a.0);
+                    s.view.aspect = known.find(|(w, h)| format!("{w}:{h}") == value);
+                }
+                "address" => s.address = value.into(),
+                "preview" => s.preview = on,
+                "webcam" => s.webcam = on,
+                "tested" => {
+                    s.tested = value
+                        .split_once(',')
+                        .and_then(|(ms, what)| Some((ms.parse().ok()?, what.into())));
+                }
+                _ => {}
+            }
+        }
+        s
+    }
+
+    pub fn load() -> Self {
+        let text = folder().and_then(|f| Ok(std::fs::read_to_string(f.join("settings.txt"))?));
+        Self::from_text(&text.unwrap_or_default())
+    }
+
+    pub fn save(&self) -> Res<()> {
+        let folder = folder()?;
+        std::fs::create_dir_all(&folder)?;
+        Ok(std::fs::write(folder.join("settings.txt"), self.to_text())?)
+    }
+}
+
+fn lines(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    text.lines().filter_map(|l| l.split_once('='))
+}
+
+fn finite(text: &str) -> Option<f32> {
+    text.parse().ok().filter(|v: &f32| v.is_finite())
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CameraInfo {
+    pub id: String,
+    pub name: String,
+    pub torch: bool,
+    pub zoom: (f32, f32),
+    pub brightness: (i32, i32),
+    pub modes: Vec<String>,
+}
+
+/// What the phone says about itself.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PhoneInfo {
+    pub name: String,
+    pub hevc: bool,
+    pub cameras: Vec<CameraInfo>,
+    /// The mode in use, empty while the camera is off.
+    pub now: String,
+    pub error: String,
+}
+
+impl PhoneInfo {
+    pub fn parse(text: &str) -> Self {
+        let mut info = Self::default();
+        for (name, value) in lines(text) {
+            match name {
+                "phone" => info.name = value.into(),
+                "hevc" => info.hevc = value == "1",
+                "camera" => info.cameras.extend(CameraInfo::parse(value)),
+                "now" => info.now = value.into(),
+                "error" => info.error = value.into(),
+                _ => {}
+            }
+        }
+        info
+    }
+
+    /// The camera the phone uses for this setting: an unknown one means its first back camera.
+    pub fn camera(&self, id: &str) -> Option<&CameraInfo> {
+        let exact = self.cameras.iter().find(|c| c.id == id);
+        exact
+            .or_else(|| self.cameras.iter().find(|c| c.name.starts_with("Back")))
+            .or(self.cameras.first())
+    }
+}
+
+impl CameraInfo {
+    fn parse(value: &str) -> Option<Self> {
+        let f: Vec<&str> = value.split(';').collect();
+        let &[id, name, torch, zoom_from, zoom_to, dark, bright, modes] = f.as_slice() else {
+            return None;
+        };
+        let zoom = (finite(zoom_from)?, finite(zoom_to)?);
+        let brightness = (dark.parse().ok()?, bright.parse().ok()?);
+        (zoom.0 > 0.0 && zoom.0 <= zoom.1 && brightness.0 <= brightness.1).then(|| Self {
+            id: id.into(),
+            name: name.into(),
+            torch: torch == "1",
+            zoom,
+            brightness,
+            modes: modes.split(',').map(Into::into).collect(),
+        })
+    }
+}
+
+fn folder() -> Res<PathBuf> {
+    Ok(PathBuf::from(std::env::var("LOCALAPPDATA")?).join("PhoneCam"))
+}
+
+/// The pairing key, kept in the user's own profile. True if it was just made.
+pub fn load_key() -> Res<(Key, bool)> {
+    let text = std::fs::read_to_string(folder()?.join("key.txt")).unwrap_or_default();
+    match from_hex(text.trim()) {
+        Some(key) => Ok((key, false)),
+        None => Ok((replace_key()?, true)),
+    }
+}
+
+/// Makes a new key, so phones paired with the old one can't connect any more.
+pub fn replace_key() -> Res<Key> {
+    let (key, folder) = (new_key(), folder()?);
+    std::fs::create_dir_all(&folder)?;
+    std::fs::write(folder.join("key.txt"), to_hex(&key))?;
+    Ok(key)
+}
+
+/// What the pairing picture says.
+pub fn pairing_text(key: &Key) -> String {
+    format!("PHONECAM1:{}", to_hex(key))
+}
+
+fn to_hex(key: &Key) -> String {
+    key.iter().map(|b| format!("{b:02X}")).collect()
+}
+
+fn from_hex(text: &str) -> Option<Key> {
+    let digits: Option<Vec<u8>> = text.chars().map(|c| Some(c.to_digit(16)? as u8)).collect();
+    let (pairs, []) = digits.as_ref()?.as_chunks::<2>() else {
+        return None;
+    };
+    let bytes: Vec<u8> = pairs.iter().map(|[a, b]| a << 4 | b).collect();
+    bytes.try_into().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_survive_as_text() {
+        let key = new_key();
+        assert_eq!(from_hex(&to_hex(&key)), Some(key));
+        assert_eq!(from_hex(&"0".repeat(63)), None);
+        assert_eq!(from_hex(&"0".repeat(66)), None);
+        assert_eq!(from_hex(&"g".repeat(64)), None);
+    }
+
+    #[test]
+    fn settings_survive_as_text() {
+        let mut s = Settings {
+            camera: "2".into(),
+            size: "1920x1080@30".into(),
+            hevc: true,
+            mbps: 20,
+            torch: true,
+            zoom: 1.5,
+            brightness: -3,
+            view: View {
+                turns: 3,
+                mirror: true,
+                crop: [1, 2, 3, 4],
+                aspect: Some((4, 5)),
+            },
+            address: "10.0.0.2".into(),
+            preview: false,
+            webcam: true,
+            tested: Some((58.5, "X, 720p".into())),
+            ..Default::default()
+        };
+        let back = Settings::from_text(&s.to_text());
+        s.torch = false;
+        assert_eq!(back, s);
+        let odd =
+            Settings::from_text("zoom=NaN\nmbps=999\ncrop=99,x\nturns=9\naspect=1:0\nnonsense");
+        assert_eq!((odd.zoom, odd.mbps, odd.view.turns), (1.0, 50, 1));
+        assert_eq!(odd.view.crop, [45, 0, 0, 0]);
+        assert_eq!(odd.view.aspect, None);
+    }
+
+    #[test]
+    fn phone_lines_are_checked() {
+        let info = PhoneInfo::parse(
+            "phone=SM-A217F\nhevc=1\ncamera=0;Back camera;1;1.0;8.0;-20;20;1280x720@30,1920x1080@30\n\
+             camera=9;Bad;0;NaN;8.0;-20;20;1280x720@30\ncamera=1;Front camera;0;1;8;0;0;1280x720@30\n\
+             now=1280x720@30 preview H.264\nerror=",
+        );
+        assert_eq!(info.cameras.len(), 2);
+        assert_eq!(info.camera("1").unwrap().name, "Front camera");
+        assert_eq!(info.camera("gone").unwrap().modes.len(), 2);
+        assert!(PhoneInfo::parse("").camera("").is_none());
+    }
+
+    #[test]
+    fn turning_mirroring_and_cropping() {
+        let at = |view: View, x: f32, y: f32| {
+            let (size, rows) = view.map(1280, 720);
+            let [sx, sy] = rows.map(|r| r[0] * x + r[1] * y + r[2]);
+            (size, (sx, sy))
+        };
+        let view = |turns, mirror, crop| View {
+            turns,
+            mirror,
+            crop,
+            aspect: None,
+        };
+        let none = [0; 4];
+        // The output's top-left pixel comes from the corner that a clockwise turn puts there.
+        assert_eq!(
+            at(view(0, false, none), 0.5, 0.5),
+            ((1280, 720), (0.5, 0.5))
+        );
+        assert_eq!(
+            at(view(1, false, none), 0.5, 0.5),
+            ((720, 1280), (0.5, 719.5))
+        );
+        assert_eq!(
+            at(view(2, false, none), 0.5, 0.5),
+            ((1280, 720), (1279.5, 719.5))
+        );
+        assert_eq!(
+            at(view(3, false, none), 0.5, 0.5),
+            ((720, 1280), (1279.5, 0.5))
+        );
+        assert_eq!(
+            at(view(0, true, none), 0.5, 0.5),
+            ((1280, 720), (1279.5, 0.5))
+        );
+        assert_eq!(at(view(1, true, none), 0.5, 0.5), ((720, 1280), (0.5, 0.5)));
+        // 10% off the left: 128 pixels, on the side the user sees as left.
+        let left = [10, 0, 0, 0];
+        assert_eq!(
+            at(view(0, false, left), 0.5, 0.5),
+            ((1152, 720), (128.5, 0.5))
+        );
+        assert_eq!(
+            at(view(0, true, left), 0.5, 0.5),
+            ((1152, 720), (1151.5, 0.5))
+        );
+        assert_eq!(at(view(2, false, [0, 0, 0, 45]), 0.5, 0.5).0, (1280, 396));
+    }
+
+    #[test]
+    fn shapes_are_cut_from_the_middle() {
+        let at = |turns, mirror, crop, aspect| {
+            let aspect = Some(aspect);
+            let (size, rows) = View {
+                turns,
+                mirror,
+                crop,
+                aspect,
+            }
+            .map(1280, 720);
+            (size, rows.map(|r| (r[0] + r[1]) * 0.5 + r[2]))
+        };
+        let none = [0; 4];
+        assert_eq!(at(0, false, none, (16, 9)), ((1280, 720), [0.5, 0.5]));
+        assert_eq!(at(0, false, none, (1, 1)), ((720, 720), [280.5, 0.5]));
+        assert_eq!(at(0, true, none, (1, 1)), ((720, 720), [999.5, 0.5]));
+        assert_eq!(at(0, false, none, (9, 16)), ((404, 720), [438.5, 0.5]));
+        assert_eq!(at(0, false, none, (21, 9)), ((1280, 548), [0.5, 86.5]));
+        // Turned upright, a tall shape uses the whole picture.
+        assert_eq!(at(1, false, none, (9, 16)).0, (720, 1280));
+        // Cropping one side moves the shape to the other.
+        assert_eq!(
+            at(0, false, [40, 0, 0, 0], (1, 1)),
+            ((720, 720), [536.5, 0.5])
+        );
+    }
+}
