@@ -10,6 +10,7 @@ $exists = Test-Path $File
 $ask = if ($exists) { "Password of $File" } else { 'New password (12 or more letters, digits or signs)' }
 function Read-Password($text) { [Net.NetworkCredential]::new('', (Read-Host $text -AsSecureString)).Password }
 $env:PHONECAM_PASSWORD = Read-Password $ask
+Push-Location $PSScriptRoot # gh finds the project by the folder
 try {
     if ($exists) {
         & keytool -list -keystore $File -alias phonecam -storepass:env PHONECAM_PASSWORD | Out-Null
@@ -26,4 +27,7 @@ try {
     $env:PHONECAM_PASSWORD | gh secret set ANDROID_KEYSTORE_PASSWORD
     if ($LASTEXITCODE) { throw 'gh failed' }
     "Done. Now back up $File and its password."
-} finally { $env:PHONECAM_PASSWORD = $null }
+} finally {
+    Pop-Location
+    $env:PHONECAM_PASSWORD = $null
+}
