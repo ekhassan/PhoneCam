@@ -16,6 +16,11 @@ concurrency:
 permissions:
   contents: read
 
+env: # LLVM, as on the PC where PhoneCam is developed
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: C:\Program Files\LLVM\bin\lld-link.exe
+  CC_x86_64_pc_windows_msvc: C:\Program Files\LLVM\bin\clang-cl.exe
+  AR_x86_64_pc_windows_msvc: C:\Program Files\LLVM\bin\llvm-lib.exe
+
 jobs:
   version:
     runs-on: ubuntu-24.04
@@ -72,14 +77,34 @@ jobs:
           name: ffmpeg
           path: ffmpeg/out
 
+  test:
+    needs: ffmpeg
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg
+          path: ffmpeg/out
+      - name: Add the video parts that Windows Server leaves out
+        run: Install-WindowsFeature Server-Media-Foundation
+      - name: Test
+        run: |
+          cargo fmt --all --check
+          if ($LASTEXITCODE) { exit 1 }
+          # Not desktop/tests and colours_reach_the_webcam: they need a graphics card that decodes
+          # video. Run `cargo test --release` on a real PC for those.
+          cargo test --locked --release -p phonecam-core -p phonecam-vcam
+          if ($LASTEXITCODE) { exit 1 }
+          cargo test --locked --release -p phonecam-desktop --lib -- --skip colours_reach_the_webcam
+
   windows:
     needs: [version, ffmpeg]
     runs-on: windows-2025
     timeout-minutes: 60
-    env: # LLVM, as on the PC where PhoneCam is developed
-      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: C:\Program Files\LLVM\bin\lld-link.exe
-      CC_x86_64_pc_windows_msvc: C:\Program Files\LLVM\bin\clang-cl.exe
-      AR_x86_64_pc_windows_msvc: C:\Program Files\LLVM\bin\llvm-lib.exe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,16 +116,6 @@ jobs:
         with:
           name: ffmpeg
           path: ffmpeg/out
-      - name: Add the video parts that Windows Server leaves out
-        run: Install-WindowsFeature Server-Media-Foundation
-      - name: Test
-        run: |
-          cargo fmt --all --check
-          if ($LASTEXITCODE) { exit 1 }
-          # Not desktop/tests: they need a graphics card that decodes video.
-          cargo test --locked --release -p phonecam-core -p phonecam-vcam
-          if ($LASTEXITCODE) { exit 1 }
-          cargo test --locked --release -p phonecam-desktop --lib
       - name: Build the OBS plugin
         run: powershell -ExecutionPolicy Bypass -File obs-plugin\build.ps1
       - name: Build the installer
@@ -156,7 +171,7 @@ jobs:
           path: android/PhoneCam.aab
 
   release:
-    needs: [version, ffmpeg, windows, android]
+    needs: [version, ffmpeg, test, windows, android]
     if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
