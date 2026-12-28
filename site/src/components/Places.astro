@@ -1,0 +1,66 @@
+---
+import Section from './Section.astro';
+import Icon from './Icon.astro';
+import { NAME, PLACES } from '../data/facts.ts';
+const people = [['A', '--hue-700'], ['M', '--hue-600'], ['S', '--hue-800']];
+const box = 'absolute rounded-[.7cqw] bg-raised';
+---
+<Section title="It shows up where you need it">
+  <Fragment slot="text">OBS has its own source for it. Everything else sees a webcam called {NAME}. Choose a program.</Fragment>
+  <div class="places mt-14 grid items-center gap-x-12 gap-y-6 lg:grid-cols-[1fr_1.75fr]">
+    <div class="grid gap-2 max-lg:order-last" role="radiogroup" aria-label="Program">
+      {PLACES.map((p, i) => (
+        <label class="group cursor-pointer rounded-l px-6 py-5 transition-colors duration-150 hover:bg-(--hover) has-checked:bg-(--hue-700) has-focus-visible:outline-2 has-focus-visible:outline-(--focus)">
+          <input type="radio" class="sr-only" name="place" value={p.key} checked={!i} />
+          <span class="block font-wide text-2xl font-bold tracking-tight">{p.name}</span>
+          <span class="mt-2 block max-w-[42ch] text-soft group-has-checked:text-text">{p.how}</span>
+          <span class="mt-1 block text-sm text-soft group-has-checked:text-(--hue-200)">{p.needs}</span>
+        </label>
+      ))}
+    </div>
+    <div class="rounded-l bg-deep p-2 shadow-(--float) sm:p-3" aria-hidden="true">
+      <div class="screen-in relative overflow-hidden rounded-m bg-surface">
+        <div class="cam seen live absolute"></div>
+
+        <div class="program obs absolute inset-0">
+          <p class="absolute left-[1.5cqw] top-[1.4cqw]">OBS</p>
+          <span class="absolute left-[18cqw] top-[5.5cqw] h-[36cqw] w-[64cqw] border-2 border-(--error)"></span>
+          <div class:list={[box, 'left-[1.5cqw] top-[44cqw] h-[17cqw] w-[20cqw] p-[1.2cqw]']}>Scenes<p class="mt-[1cqw] rounded-[.4cqw] bg-(--pick) p-[.8cqw] text-(--on-pick)">Talking</p><p class="p-[.8cqw]">Game</p></div>
+          <div class:list={[box, 'left-[23cqw] top-[44cqw] h-[17cqw] w-[28cqw] p-[1.2cqw]']}>Sources<p class="mt-[1cqw] rounded-[.4cqw] bg-(--pick) p-[.8cqw] text-(--on-pick)">{NAME} Live</p><p class="p-[.8cqw]">Chat</p><p class="p-[.8cqw]">Background</p></div>
+          <div class:list={[box, 'left-[52.5cqw] top-[44cqw] h-[17cqw] w-[24cqw] p-[1.2cqw]']}>Audio mixer{[70, 45].map((w) => <p class="mt-[2.4cqw] h-[1cqw] rounded-full bg-(--hue-950)"><span class="block h-full rounded-full bg-(--success)" style={`width:${w}%`}></span></p>)}</div>
+          <div class:list={[box, 'left-[78cqw] top-[44cqw] grid h-[17cqw] w-[20.5cqw] content-start gap-[1cqw] p-[1.2cqw]']}>Controls{['Start streaming', 'Start recording'].map((t) => <span class="rounded-[.4cqw] bg-(--hue-950) p-[1cqw] text-center">{t}</span>)}</div>
+        </div>
+
+        <div class="program call absolute inset-0">
+          {people.map(([letter, colour], i) => (
+            <div class="absolute grid h-[21.375cqw] w-[38cqw] place-items-center rounded-[1cqw]" style={`background:var(${colour});left:${i % 2 ? 11.25 : 50.75}cqw;top:${i ? 27.9 : 5}cqw`}>
+              <span class="grid size-[9cqw] place-items-center rounded-full bg-(--hue-300) text-[4cqw] font-semibold text-deep">{letter}</span>
+            </div>
+          ))}
+          <span class="absolute left-[11.25cqw] top-[5cqw] h-[21.375cqw] w-[38cqw] rounded-[1cqw] outline-[.5cqw] outline-(--accent)"></span>
+          <span class="absolute left-[12.5cqw] top-[22.6cqw] rounded-[.5cqw] bg-deep px-[1cqw] py-[.5cqw] text-text">You</span>
+          <div class="absolute inset-x-0 bottom-[2.4cqw] flex justify-center gap-[1.5cqw]">
+            {['light', 'camera', 'pc'].map((name) => <span class="grid size-[6.4cqw] place-items-center rounded-full bg-raised text-text [&_svg]:size-[3cqw]"><Icon name={name} /></span>)}
+            <span class="grid size-[6.4cqw] place-items-center rounded-full bg-(--error) text-(--on-status) [&_svg]:size-[3cqw]"><Icon name="close" /></span>
+          </div>
+        </div>
+
+        <div class="program web absolute inset-0">
+          <div class="absolute inset-x-0 top-0 flex h-[7cqw] items-center gap-[2cqw] bg-raised px-[2cqw]">
+            <span class="flex gap-[.8cqw]">{[1, 2, 3].map(() => <i class="size-[1.4cqw] rounded-full bg-edge"></i>)}</span>
+            <span class="h-[3.8cqw] flex-1 rounded-full bg-deep px-[2cqw] leading-[3.8cqw]">your-meeting.example</span>
+          </div>
+          <div class="absolute left-[55cqw] top-[16.5cqw] w-[38cqw]">
+            <p class="text-[2.6cqw] font-semibold text-text">Ready to join?</p>
+            <p class="mt-[2.4cqw]">Camera</p>
+            <div class="mt-[1cqw] rounded-[1cqw] bg-raised p-[.8cqw] text-[1.8cqw]">
+              <p class="p-[1.2cqw]">Integrated camera</p>
+              <p class="flex items-center justify-between rounded-[.6cqw] bg-(--pick) p-[1.2cqw] text-(--on-pick) [&_svg]:size-[2.2cqw]">{NAME}<Icon name="check" /></p>
+            </div>
+            <p class="mt-[2.4cqw] rounded-[1cqw] bg-accent py-[1.4cqw] text-center text-[1.8cqw] font-semibold text-(--on-accent)">Join</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</Section>

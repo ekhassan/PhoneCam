@@ -1,0 +1,27 @@
+---
+import { url } from '../lib/design.ts';
+import { DELAYS, TODAY } from '../data/facts.ts';
+import Scale from './Scale.astro';
+---
+<div class="stage relative" data-stage>
+  <img class="room absolute inset-x-0 top-0" src={url('room.webp')} width="1600" height="900" alt="" fetchpriority="high" />
+
+  <div class="relative mx-auto mt-[29cqw] w-[50cqw] overflow-hidden rounded-l bg-surface shadow-(--float)" data-monitor>
+    <canvas class="seen block w-full" role="img" aria-label="OBS shows the phone's picture, a moment late" data-obs></canvas>
+    <div class="deck p-4 sm:px-5">
+      <Scale label="Delay in OBS" name="delay" min={0} max={250} value={TODAY} unit=" ms" marks={DELAYS} />
+    </div>
+  </div>
+
+  <div class="ghost pointer-events-none aspect-[2.05] border-2 border-accent opacity-0" data-ghost></div>
+  <button type="button" class="phone grid aspect-[2.05] cursor-grab touch-none select-none place-items-center bg-deep shadow-(--float) held:cursor-grabbing"
+    aria-label="Grab me: a phone. Move it with the arrow keys and watch OBS follow. Escape puts it back." data-phone>
+    <span class="pointer-events-none absolute inset-y-[7%] aspect-video"><canvas class="seen size-full rounded-s" data-glass></canvas></span>
+    <span class="absolute left-[4%] aspect-square w-[3%] rounded-full bg-edge" aria-hidden="true"></span>
+    <span class="tip pointer-events-none absolute bottom-[calc(100%+.75rem)] transition-opacity duration-200" data-hint>Grab me</span>
+  </button>
+</div>
+
+<script>
+  import '../scripts/scene.ts';
+</script>

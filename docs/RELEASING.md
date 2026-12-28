@@ -16,7 +16,7 @@ workflow writes it from the commit messages since the last release:
 | `Remove …` | Removed | 0.5.0 → 0.5.1 |
 | Anything else | Changed | 0.5.0 → 0.5.1 |
 | `feat!: …` or `fix!: …` (old things stop working) | marked as breaking | 0.5.0 → 0.6.0, later 1.2.0 → 2.0.0 |
-| `docs:`, `ci:`, `test:`, `chore:`, `build:`, `style:` | nothing | no release |
+| `docs:`, `site:`, `ci:`, `test:`, `chore:`, `build:`, `style:` | nothing | no release |
 
 - Write the first line of a commit for users, because they will read it.
 - After a release, run `git pull` before your next commit: the workflow adds the changelog to `main`.

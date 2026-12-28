@@ -1,0 +1,33 @@
+---
+import Page from '../layouts/Page.astro';
+import Scene from '../components/Scene.astro';
+import Button from '../components/Button.astro';
+import Journey from '../components/Journey.astro';
+import Knobs from '../components/Knobs.astro';
+import Places from '../components/Places.astro';
+import Compare from '../components/Compare.astro';
+import Offline from '../components/Offline.astro';
+import Handover from '../components/Handover.astro';
+import Questions from '../components/Questions.astro';
+import { DOWNLOADS, VERSION } from '../data/facts.ts';
+---
+<Page>
+  <section id="download" class="relative -mt-17 overflow-clip pt-17 lg:min-h-[max(100svh,44rem)] [--stage:178vw] sm:[--stage:min(150vw,60rem)] lg:[--stage:clamp(50rem,min(82vw,126svh),84rem)]">
+    <div class="relative z-10 px-(--side) pt-8 lg:w-[45vw] lg:max-w-3xl lg:pt-[max(4rem,16svh)]">
+      <h1 class="text-[clamp(2.5rem,5vw,4.9rem)]">Your phone is your webcam</h1>
+      <p class="mt-5 max-w-[34ch] text-lg leading-normal text-soft lg:mt-7 lg:text-xl">Send your Android phone’s camera to OBS, Zoom and Teams on Windows, over Wi-Fi or a cable.</p>
+      <div class="mt-7 flex flex-wrap gap-3">
+        {DOWNLOADS.map((d, i) => <Button href={d.href} icon={d.icon} main={i === 0}>Download for {d.name}</Button>)}
+      </div>
+      <p class="mt-4 text-sm text-soft">Free and open source. Version {VERSION}, for {DOWNLOADS.map((d) => d.needs).join(' and ')}.</p>
+    </div>
+    <div class="ml-[calc(50vw-var(--stage)/2)] max-lg:mt-2 lg:absolute lg:left-[70vw] lg:top-0 lg:ml-[calc(var(--stage)/-2)]"><Scene /></div>
+  </section>
+  <Journey />
+  <Knobs />
+  <Places />
+  <Offline />
+  <Compare />
+  <Handover />
+  <Questions />
+</Page>

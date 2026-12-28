@@ -1,0 +1,25 @@
+---
+import Section from './Section.astro';
+import Icon from './Icon.astro';
+import { REPO, TODAY, url } from '../data/facts.ts';
+---
+<Section title="It works with the internet off">
+  <Fragment slot="text">The video goes straight from your phone to your PC, encrypted, over your own Wi-Fi or cable. There is no server and no account. Try it: switch the internet off.</Fragment>
+  <div class="group mt-14 rounded-l bg-surface p-[clamp(1.25rem,4vw,3.5rem)]">
+    <div class="grid grid-cols-[minmax(0,1fr)_minmax(2rem,.7fr)_minmax(0,1.6fr)_minmax(2rem,.7fr)_auto] items-center">
+      <div class="aspect-[2.05] rounded-m bg-deep p-[5%] shadow-(--float)"><div class="seen live mx-auto h-full rounded-s"></div></div>
+      <svg class="h-4 w-full text-accent" aria-hidden="true"><line class="wire" x1="6" x2="100%" y1="8" y2="8" stroke="currentColor" stroke-width="4" /></svg>
+      <div class="overflow-hidden rounded-m bg-deep p-1.5 shadow-(--float)"><div class="seen live rounded-s" style={`animation-delay:${TODAY}ms`}></div></div>
+      <div class="relative h-px bg-edge transition-transform duration-300 ease-out origin-right group-has-[:checked]:scale-x-100 scale-x-25"></div>
+      <div class="opacity-35 transition-opacity duration-200 group-has-[:checked]:opacity-100 [&_svg]:size-[clamp(2rem,6vw,4.5rem)]"><Icon name="globe" /></div>
+    </div>
+    <div class="mt-10 flex flex-wrap items-center gap-x-10 gap-y-4">
+      <label class="opt w-auto! gap-4 text-lg font-semibold">Internet<input type="checkbox" role="switch" class="sw" checked /></label>
+      <p class="text-soft">
+        <span class="hidden group-has-[:checked]:inline">Your PC is online. PhoneCam still sends nothing there.</span>
+        <span class="group-has-[:checked]:hidden">Offline, and the picture is still live.</span>
+      </p>
+    </div>
+  </div>
+  <p class="mt-8 max-w-[62ch] text-soft">PhoneCam is free and open source, without ads or statistics. You can read <a class="link" href={url('privacy/')}>the privacy policy</a> in a minute and check it in <a class="link" href={REPO}>the source code</a>.</p>
+</Section>

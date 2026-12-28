@@ -1,0 +1,16 @@
+---
+import Page from './Page.astro';
+const { headings = [] } = Astro.props;
+const { title, description } = Astro.props.frontmatter ?? Astro.props;
+const contents = headings.filter((h: { depth: number }) => h.depth === 2);
+---
+<Page {title} {description}>
+  <div class="mx-auto flex max-w-6xl flex-row-reverse justify-center gap-16 px-5 pt-12">
+    {contents.length > 2 && (
+      <nav aria-label="On this page" class="sticky top-24 mt-28 hidden w-56 shrink-0 self-start lg:block">
+        {contents.map((h: { slug: string; text: string }) => <a class="block py-1.5 text-soft hover:text-text" href={`#${h.slug}`}>{h.text}</a>)}
+      </nav>
+    )}
+    <article class="prose min-w-0 [&>h1]:mb-8 [&>h1]:text-[clamp(2.4rem,5vw,3.6rem)]"><slot /></article>
+  </div>
+</Page>

@@ -1,0 +1,53 @@
+---
+import { ClientRouter } from 'astro:transitions';
+import '../styles/site.css';
+import Footer from '../components/Footer.astro';
+import { css, fonts, symbol, url } from '../lib/design.ts';
+import { AUTHOR, DESCRIPTION, MENU, NAME } from '../data/facts.ts';
+
+const { title, description = DESCRIPTION } = Astro.props;
+const full = title ? `${title} | ${NAME}` : `${NAME}: your phone is your webcam`;
+const logo = symbol('app-1');
+
+---
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{full}</title>
+    <meta name="description" content={description} />
+    <meta name="author" content={AUTHOR.name} />
+    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
+    <link rel="icon" type="image/svg+xml" href={url('icon.svg')} />
+    <meta property="og:title" content={full} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={new URL(url('preview.jpg'), Astro.site)} />
+    <meta property="og:image:alt" content="A phone on top of a monitor. Both show the same person." />
+    <meta name="twitter:card" content="summary_large_image" />
+    {Object.keys(fonts).map((name) => <link rel="preload" as="font" type="font/woff2" crossorigin href={url(`fonts/${name}.woff2`)} />)}
+    <style is:inline set:html={`${css}:root{--room:url(${url('room.webp')})}`}></style>
+    <ClientRouter fallback="swap" />
+  </head>
+  <body class="flex min-h-svh flex-col">
+    <a href="#main" class="btn main fixed left-4 top-4 z-30 -translate-y-24 focus:translate-y-0">Skip to the content</a>
+    <header class="glass sticky top-0 z-20 flex items-center gap-x-2 px-(--side) py-3">
+      <a href={url('')} class="mr-auto flex items-center gap-3 font-semibold no-underline">
+        <svg class="size-9 rounded-[23%] bg-(--ib) app-icon" viewBox={logo.viewBox} aria-hidden="true" set:html={logo.body} /><span class="max-[380px]:sr-only">{NAME}</span>
+      </a>
+      <nav aria-label="Main" class="flex">
+        {MENU.map((item, i) => (
+          <a href={item.href} aria-current={item.href === Astro.url.pathname ? 'page' : undefined}
+            class:list={['btn bare aria-[current]:bg-(--fill)! aria-[current]:text-text!', { 'max-sm:hidden': i === 2 }]}>{item.name}</a>
+        ))}
+      </nav>
+      <a href={`${url('')}#download`} class="btn max-sm:hidden">Download</a>
+    </header>
+    <main id="main" class="flex-1"><slot /></main>
+    <Footer />
+    <script>
+      import '../scripts/clock.ts';
+      import '../scripts/lens.ts';
+    </script>
+  </body>
+</html>

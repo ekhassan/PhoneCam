@@ -1,0 +1,23 @@
+---
+// The lens-ring slider. Marks are values that can be chosen with one press.
+const { label, name, min, max, step = 1, value, unit = '', marks = [] } = Astro.props;
+---
+<div class="grid grid-cols-1 gap-3" data-scale>
+  <label class="scale">
+    <span>{label}</span><output>{value}{unit}</output>
+    <input type="range" {name} {min} {max} {step} {value} data-unit={unit} style={`--p:${((value - min) / (max - min)) * 100}%`} />
+  </label>
+  {marks.length > 0 && (
+    <div class="seg" role="group" aria-label={`${label}, values to try`}>
+      {marks.map((m: { ms: number; name: string }) => (
+        <button type="button" class="px-1! py-1.5 leading-tight" value={m.ms} aria-pressed={String(m.ms === value)}>
+          {m.name}<span class="block">{m.ms}{unit}</span>
+        </button>
+      ))}
+    </div>
+  )}
+</div>
+
+<script>
+  import '../scripts/scale.ts';
+</script>

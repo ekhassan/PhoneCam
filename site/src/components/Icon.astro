@@ -1,0 +1,6 @@
+---
+import { symbol } from '../lib/design.ts';
+const { name } = Astro.props;
+const { viewBox, body } = symbol(`i-${name}`);
+---
+<svg class="ic" viewBox={viewBox} aria-hidden="true" set:html={body} />

@@ -1,7 +1,7 @@
 # PhoneCam privacy policy
 
-Valid from 27 December 2026, for the PhoneCam app for Android, the PhoneCam app for Windows and the
-OBS plugin.
+Valid from 28 December 2026, for the PhoneCam app for Android, the PhoneCam app for Windows, the OBS
+plugin and this website.
 
 **PhoneCam collects nothing.** There is no account, no advertising, no statistics and no server.
 The people who make PhoneCam never receive any data from you.
@@ -17,6 +17,8 @@ The people who make PhoneCam never receive any data from you.
 - **What is stored.** On the phone: the pairing key and the camera's fastest mode. On the PC: the
   pairing key and your settings, in `%LOCALAPPDATA%\PhoneCam`. None of it leaves your devices.
   Removing the phone app deletes its data; on the PC, delete that folder.
+- **This website.** GitHub hosts it, and sees the internet address of its visitors, as every web host
+  does. The site has no cookies, no statistics, and loads nothing from other companies.
 - **Children.** PhoneCam collects no data from anybody, including children.
 
 If this ever changes, the new text appears here first, and the

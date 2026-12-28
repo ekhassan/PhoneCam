@@ -1,0 +1,40 @@
+---
+import { PARTS, TODAY, ZOOMED } from '../data/facts.ts';
+const REACH = 100; // ms on the scale, one line for every 2
+let at = 0;
+const parts = PARTS.map((p) => ({ ...p, end: (at += p.ms) }));
+const lines = Array.from({ length: REACH / 2 }, (_, i) => {
+  const ms = 2 * i + 1;
+  return parts.find((p) => ms < p.end)?.kind;
+});
+---
+<section class="journey mt-[clamp(6rem,14vw,11rem)]" data-journey>
+  <div class="sticky top-0 flex min-h-svh flex-col justify-center gap-[clamp(2.5rem,5svh,3.5rem)] pt-20 pb-8">
+    <div class="grid gap-x-16 gap-y-8 px-(--side) lg:grid-cols-[1.25fr_1fr] lg:items-center">
+      <div>
+        <h2 class="max-w-[16ch] text-[clamp(2.1rem,4.4vw,4rem)]">Where the {TODAY} milliseconds go</h2>
+        <p class="num mt-[clamp(1rem,5svh,3.5rem)] text-[clamp(5.5rem,17vw,15rem)] tabular-nums" aria-hidden="true"><span data-number>{TODAY}</span><small>ms</small></p>
+      </div>
+      <ol class="grid gap-[clamp(.75rem,2svh,1.5rem)]" role="list">
+        {parts.map((p) => (
+          <li data-part={p.end.toFixed(1)}>
+            <h3 class="flex justify-between gap-4 font-semibold">{p.name}<span>{p.ms} ms</span></h3>
+            <p class="mt-1 max-w-[52ch] text-soft max-sm:text-sm">{p.text}</p>
+          </li>
+        ))}
+      </ol>
+    </div>
+    <div class="px-(--side)">
+      <div class="relative" role="img" aria-label={`A scale of ${REACH} ms. Today's delay is ${TODAY}.`}>
+        <div class="ticks">{lines.map(() => <i />)}</div>
+        <div class="ticks absolute! inset-0" data-lit={REACH} style={`clip-path:inset(0 ${REACH - TODAY}% 0 0)`}>
+          {lines.map((kind) => <i class:list={kind && [kind, 'lit']} />)}
+        </div>
+      </div>
+      <p class="mt-4 max-w-[70ch] text-sm text-soft">Measured on a Galaxy A21s from 2020, over Wi-Fi. Zoomed in 3x, the same phone needs {ZOOMED}&nbsp;ms, because it reads a smaller part of its camera.</p>
+    </div>
+  </div>
+</section>
+<script>
+  import '../scripts/journey.ts';
+</script>

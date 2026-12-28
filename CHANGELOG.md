@@ -2,7 +2,7 @@
 
 Every version of PhoneCam, newest first. The PC app, the phone app and the OBS plugin share one
 version. The release workflow writes new parts from the commit messages; see
-[Releasing](docs/RELEASING.md).
+[Releasing](https://github.com/ekhassan/PhoneCam/blob/main/docs/RELEASING.md).
 
 ## [0.5.0] - 2026-12-27
 

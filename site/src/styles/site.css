@@ -1,0 +1,163 @@
+@import 'tailwindcss';
+
+/* Names for the design system's values. The values themselves stay in design/design-system.html */
+@theme inline {
+  --color-*: initial;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-text: var(--text);
+  --color-soft: var(--text-2);
+  --color-accent: var(--accent);
+  --color-deep: var(--hue-950);
+  --radius-*: initial;
+  --radius-s: var(--r-s);
+  --radius-m: var(--r-m);
+  --radius-l: var(--r-l);
+  --ease-*: initial;
+  --ease-out: var(--ease-out);
+  --ease-in-out: var(--ease-in-out);
+  --font-*: initial;
+  --font-sans: 'PhoneCam Sans', 'Segoe UI', Roboto, sans-serif;
+  --font-wide: 'PhoneCam Sans Wide', 'PhoneCam Sans', sans-serif;
+}
+
+@custom-variant held (&[data-held]);
+
+@layer base {
+  :root {
+    --side: clamp(1rem, 4vw, 4rem);
+    --view: 0.48; /* how much of the room the camera sees, as a part of its width */
+    --eye: 0.41; /* how high the phone rests, as a part of the room's height */
+  }
+  html { interpolate-size: allow-keywords; background: var(--bg); color: var(--text); font-size: 106.25%; scroll-padding-top: 6rem; scrollbar-gutter: stable; }
+  body { overflow-x: clip; -webkit-font-smoothing: antialiased; }
+  h1, h2 { font-family: var(--font-wide); font-weight: 700; letter-spacing: -0.025em; line-height: 1.04; text-wrap: balance; }
+  p, li { text-wrap: pretty; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+}
+
+@layer components {
+  /* Text that comes from Markdown */
+  .prose { max-width: 68ch; line-height: 1.6; }
+  .prose h2 { font-size: 1.75rem; margin-top: 3.5rem; }
+  .prose h3 { font-weight: 600; font-size: 1.125rem; margin-top: 2rem; }
+  .prose :is(p, ul, ol) { margin-top: 1rem; }
+  .prose :is(ul, ol) { padding-left: 1.4em; list-style: disc; }
+  .prose ol { list-style: decimal; }
+  .prose li { margin-top: 0.4rem; }
+  .prose li::marker { color: var(--accent); }
+  .prose a, .link { color: var(--accent); text-decoration: underline; text-underline-offset: 0.2em; }
+  .prose code { font: inherit; font-weight: 600; }
+
+  /* The stage: a lit room with a monitor, and the phone on top of it. Sizes are parts of its width */
+  .stage {
+    container-type: inline-size;
+    width: var(--stage);
+  }
+  .room { width: 100%; aspect-ratio: 16/9; mask: radial-gradient(closest-side, #000 45%, transparent) center/100% 104%; }
+  .seen { /* the picture before any script runs, and without one */
+    aspect-ratio: 16/9;
+    background: var(--room) 50% calc((var(--eye) - 0.5 * var(--view)) / (1 - var(--view)) * 100%) / calc(100% / var(--view));
+  }
+  .phone, .ghost { position: absolute; left: 50%; top: calc(56.25cqw * var(--eye)); width: 26cqw; translate: -50% -50%; border-radius: 2.6cqw; }
+  @media (scripting: none) { [data-hint] { display: none; } }
+  @media (scripting: enabled) {
+    .phone:not([data-live]) { animation: appear 1ms 2s both; }
+  }
+
+  /* The deck under the picture has its own colour behind the scale */
+  .deck { --on: var(--surface); }
+  .glass::before {
+    content: ''; position: absolute; inset: 0 0 -0.75rem; z-index: -1;
+    background: color-mix(in oklch, var(--bg) 94%, transparent); backdrop-filter: blur(14px);
+    mask: linear-gradient(#000 70%, transparent);
+  }
+
+  /* The way of one picture: the lines light up as far as the visitor has scrolled */
+  .journey .ticks { height: 6rem; }
+  .journey .ticks i { height: 2.4rem; }
+  .journey .ticks .lit { height: 4.8rem; }
+  .journey [data-part] { transition: opacity 200ms ease; }
+  @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+    .journey { height: 280vh; }
+    .journey:not([data-done]) [data-part]:not([data-now]) { opacity: 0.35; }
+    @media (max-width: 63.99rem) { /* one part at a time, in the same place */
+      .journey [data-part] { grid-area: 1 / 1; }
+      .journey [data-part]:not([data-now]) { opacity: 0 !important; }
+    }
+  }
+
+  /* The picture that the knobs change. The controls set these numbers */
+  .knobs { --zoom: 1; --mirror: 1; --brightness: 0; --light: 0; --shape: calc(16 / 9); }
+  .framed {
+    clip-path: inset(calc(max(0, 1 - 16 / 9 / var(--shape)) * 50%) calc(max(0, 1 - var(--shape) * 9 / 16) * 50%));
+    transition: clip-path 300ms var(--ease-in-out);
+  }
+  .framed > div { scale: var(--mirror) 1; transition: scale 300ms var(--ease-in-out); }
+  .framed img { transform: scale(calc(var(--zoom) * 1.3)); transform-origin: 50% calc(var(--eye) * 100%); filter: brightness(calc(1 + var(--brightness) * 0.05)); }
+  .flash { background: radial-gradient(circle at 50% 45%, #fff, #fff6 35%, transparent 75%); mix-blend-mode: soft-light; opacity: var(--light); transition: opacity 200ms ease; }
+
+  /* One screen, three programs: the picture stays and moves to its place in each */
+  .screen-in { container-type: inline-size; aspect-ratio: 16/10; }
+  .cam { left: 18cqw; top: 5.5cqw; width: 64cqw; transform-origin: 0 0; transition: transform 500ms var(--ease-in-out); }
+  .program { font-size: 1.6cqw; line-height: 1.25; color: var(--text-2); opacity: 0; transition: opacity 160ms ease; }
+  .places:has([value='obs']:checked) .program.obs, .places:has([value='call']:checked) .program.call, .places:has([value='web']:checked) .program.web { opacity: 1; transition: opacity 260ms 200ms ease; }
+  .places:has([value='call']:checked) .cam { transform: translate(-6.75cqw, -0.5cqw) scale(0.59375); }
+  .places:has([value='web']:checked) .cam { transform: translate(-12cqw, 11cqw) scale(0.6875); }
+  @media (prefers-reduced-motion: reduce) { .cam { transition: none; } }
+
+  /* PhoneCam's column is the phone. On a phone's screen, one other app stands beside it */
+  .compare tr > :nth-child(2) { background: var(--hue-700); }
+  .compare thead tr > :nth-child(2) { border-radius: var(--r-l) var(--r-l) 0 0; }
+  .compare tbody tr:last-child > :nth-child(2) { border-radius: 0 0 var(--r-l) var(--r-l); }
+  @media (max-width: 47.99rem) {
+    .compare:has([value='1']:checked) tr > :is(:nth-child(4), :nth-child(5)),
+    .compare:has([value='2']:checked) tr > :is(:nth-child(3), :nth-child(5)),
+    .compare:has([value='3']:checked) tr > :is(:nth-child(3), :nth-child(4)) { display: none; }
+  }
+
+  /* The name at the end of the page is a window to the room */
+  .wordmark { font: 700 min(15.7vw, 24rem)/0.95 var(--font-wide); letter-spacing: -0.045em; color: transparent; background: var(--room) 50% 42% / 130%; background-clip: text; }
+
+  /* Video on its way over the cable or Wi-Fi */
+  .live { animation: sway 5s ease-in-out infinite alternate; }
+  .wire { stroke-dasharray: 1 11; stroke-linecap: round; animation: send 700ms linear infinite; }
+  @media (prefers-reduced-motion: reduce) { .wire, .live { animation: none; } .framed, .framed > div { transition: none; } }
+
+  .app-icon { --ib: var(--hue-600); --ig: var(--hue-25); --im: var(--hue-300); }
+  .turn { transform-style: preserve-3d; }
+  .turn > * { backface-visibility: hidden; }
+
+  details::details-content { height: 0; overflow: clip; transition: height 240ms var(--ease-out), content-visibility 240ms allow-discrete; }
+  details[open]::details-content { height: auto; }
+  summary::-webkit-details-marker { display: none; }
+  @media (min-width: 64rem) { /* questions on the left, the chosen answer on the right */
+    .faq details::details-content { position: absolute; inset: 0 0 auto 50%; height: auto; transition: opacity 200ms ease; }
+    .faq details:not([open])::details-content { opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { details::details-content { transition: none; } }
+}
+
+@keyframes sway { from { background-position-x: 25%; } to { background-position-x: 75%; } }
+@keyframes send { to { stroke-dashoffset: -12; } }
+@keyframes appear { from { opacity: 0; } }
+
+/* Page change: the next page opens like a lens, from the link that was pressed (scripts/lens.ts), and the old one goes out of focus */
+@keyframes open { from { clip-path: circle(0 at var(--x) var(--y)); } to { clip-path: circle(150vmax at var(--x) var(--y)); } }
+@keyframes behind { to { scale: 1.12; filter: blur(14px) brightness(0.6); } }
+@keyframes fade { from { opacity: 0; } }
+
+body > header { view-transition-name: header; }
+html[data-astro-transition] .glass::before { content: none; }
+::view-transition { pointer-events: none; /* the new page can be used while it opens */ background: var(--bg); }
+::view-transition-group(root) { animation: none; }
+::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; }
+::view-transition-old(root) { transform-origin: var(--x) var(--y); animation: behind 800ms var(--ease-in-out) both; }
+::view-transition-new(root) { animation: open 900ms var(--ease-in-out) both; } /* its last part is outside the screen */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root) { animation: none; }
+  ::view-transition-new(root) { animation: fade 200ms ease both; }
+}

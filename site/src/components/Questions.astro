@@ -1,0 +1,23 @@
+---
+import Section from './Section.astro';
+import Icon from './Icon.astro';
+import Button from './Button.astro';
+import { ISSUES, QUESTIONS } from '../data/facts.ts';
+---
+<Section title="Questions people ask first">
+  <Fragment slot="text">Pick one. For everything else, there is GitHub.</Fragment>
+  <div class="faq relative mt-14 grid content-start gap-1 lg:min-h-[28rem]">
+    <div class="rounded-l bg-surface p-7 max-lg:order-last max-lg:mt-6 lg:absolute lg:inset-y-0 lg:left-1/2 lg:right-0 lg:flex lg:flex-col lg:justify-end lg:p-10">
+      <p class="mb-4 text-soft">Your question isn’t here?</p>
+      <Button href={ISSUES} icon="github" class="self-start">Ask on GitHub</Button>
+    </div>
+    {QUESTIONS.map((q, i) => (
+      <details class="group lg:w-1/2 lg:pr-6" name="questions" open={!i}>
+        <summary class="flex min-h-16 cursor-pointer items-center justify-between gap-6 rounded-m px-5 py-4 text-lg font-semibold leading-snug text-soft transition-colors duration-150 hover:bg-(--hover) hover:text-text group-open:bg-(--hue-700)! group-open:text-text">
+          {q.ask}<span class="shrink-0 transition-transform duration-200 ease-out group-open:rotate-180 lg:-rotate-90 lg:group-open:-rotate-90"><Icon name="down" /></span>
+        </summary>
+        <p class="max-w-[60ch] px-5 pb-6 pt-4 text-soft lg:p-10 lg:text-2xl lg:leading-snug lg:text-text">{q.answer}</p>
+      </details>
+    ))}
+  </div>
+</Section>

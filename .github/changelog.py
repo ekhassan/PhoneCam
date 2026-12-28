@@ -3,8 +3,8 @@ every build uses.
 
 A version at the top that has no tag yet was written by hand and is released as it is. Otherwise
 the commits since the last release become the next version: something added raises the middle
-number, anything else the last one. Commits of the types docs, ci, test, chore, build and style
-don't count.
+number, anything else the last one. Commits of the types docs, site, ci, test, chore, build and
+style don't count.
 
   python .github/changelog.py          updates CHANGELOG.md, writes notes.md, tells the workflow
   python .github/changelog.py --test   checks the rules below
@@ -19,7 +19,7 @@ import sys
 FILE = "CHANGELOG.md"
 SECTION = re.compile(r"^## \[(\d+)\.(\d+)\.(\d+)\].*$", re.M)
 TYPED = re.compile(r"^(\w+)(?:\([^)]*\))?(!)?:\s+(.+)$")
-SILENT = {"docs", "ci", "test", "tests", "chore", "build", "style"}
+SILENT = {"docs", "site", "ci", "test", "tests", "chore", "build", "style"}
 GROUPS = {"feat": "Added", "fix": "Fixed", "add": "Added", "remove": "Removed", "delete": "Removed"}
 
 
@@ -92,6 +92,7 @@ def test():
     assert sort("Removed HEVC") == ("Removed", "Removed HEVC", False)
     assert sort("better colours") == ("Changed", "Better colours", False)
     assert sort("docs: explain") is None
+    assert sort("site: add a guide") is None
     fix, add, big = sort("fix: a"), sort("feat: b"), sort("fix!: c")
     assert raised((0, 5, 2), [fix]) == (0, 5, 3)
     assert raised((0, 5, 2), [fix, add]) == (0, 6, 0)

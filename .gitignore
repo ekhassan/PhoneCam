@@ -2,3 +2,8 @@
 /.cargo/
 /ffmpeg/out/
 /obs-plugin/out/
+
+/site/node_modules
+/site/dist
+/site/.astro
+

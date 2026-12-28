@@ -1,0 +1,36 @@
+---
+import Section from './Section.astro';
+import Icon from './Icon.astro';
+import Choice from './Choice.astro';
+import { APPS, COMPARED, COMPARISON, NAME } from '../data/facts.ts';
+const others = APPS.slice(1);
+---
+<Section title={`${NAME} next to three popular apps`} id="compare">
+  <Fragment slot="text">What each app gives you for free, with an Android phone and a Windows PC. We haven’t measured their delay, so it isn’t in the list.</Fragment>
+  <div class="compare mt-14">
+    <Choice name="app" label={`Compare ${NAME} with`} options={others.map((a, i) => ({ name: a.name, value: i + 1 }))} class="mb-6 md:hidden" />
+    <table class="w-full table-fixed border-separate border-spacing-0 text-left max-md:text-sm">
+      <thead>
+        <tr>
+          <td class="w-[30%]"></td>
+          {APPS.map((a) => <th scope="col" class="px-3 pb-4 pt-6 font-wide text-[.95rem] leading-none tracking-tight md:px-6 md:text-2xl">{a.name}</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {COMPARISON.map(([what, ...values]) => (
+          <tr>
+            <th scope="row" class="border-t border-line py-4 pr-3 font-normal text-soft">{what}</th>
+            {values.map((v, i) => (
+              <td class:list={['border-t px-3 py-4 md:px-6', i ? 'border-line text-soft' : 'border-transparent font-semibold']}>
+                {typeof v === 'string' ? v : <><Icon name={v ? 'check' : 'close'} /><span class="sr-only">{v ? 'Yes' : 'No'}</span></>}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="mt-6 max-w-[75ch] text-sm text-soft">
+      Read on {COMPARED} on the pages of {others.map((a, i) => <>{i > 0 && (i === others.length - 1 ? ' and ' : ', ')}<a class="link" href={a.href}>{a.name}</a></>)}. Their paid versions offer more, such as 4K. The sharpest picture also depends on your phone.
+    </p>
+  </div>
+</Section>

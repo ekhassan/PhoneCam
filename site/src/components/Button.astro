@@ -1,0 +1,7 @@
+---
+import Icon from './Icon.astro';
+const { href, icon, main = false, class: extra, ...rest } = Astro.props;
+---
+<a href={href} class:list={['btn min-h-12 px-5 text-base no-underline', { main }, extra]} {...rest}>
+  {icon && <Icon name={icon} />}<slot />
+</a>

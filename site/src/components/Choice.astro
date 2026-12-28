@@ -1,0 +1,11 @@
+---
+// A row of choices without a script: radio buttons that look like the design system's switch.
+const { name, label, options, class: extra } = Astro.props;
+---
+<div class:list={['seg', extra]} role="radiogroup" aria-label={label}>
+  {options.map((o: { value: string; name: string }, i: number) => (
+    <label class="relative grid place-items-center has-checked:bg-(--pick) has-checked:font-semibold has-checked:text-(--on-pick) has-focus-visible:outline-2 has-focus-visible:outline-(--focus)">
+      <input type="radio" class="sr-only" {name} value={o.value} checked={!i} />{o.name}
+    </label>
+  ))}
+</div>
