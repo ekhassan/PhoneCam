@@ -1,13 +1,23 @@
 //! Both ends of the link, talking through a proxy that loses, repeats and reorders packets.
 
-use phonecam_core::pc::{self, Event, Next};
-use phonecam_core::phone::{self, CABLE, Phone};
-use std::net::UdpSocket;
+use phonecam_core::crypto::{CABLE_KEY, Key};
+use phonecam_core::pc::{self, Event, Look, Next};
+use phonecam_core::phone::{self, CABLE, Cable, Phone};
+use std::cell::Cell;
+use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
-const KEY: [u8; 32] = [3; 32];
+const KEY: Key = [3; 32];
+
+/// Looks for one phone, but not for another while it is connected.
+fn only(key: Key, at: SocketAddr) -> impl Fn(bool) -> Vec<Look> {
+    move |connected| match connected {
+        true => vec![],
+        false => vec![Look { key, at: vec![at] }],
+    }
+}
 
 /// A frame whose content can be checked: its number, then a pattern made from it.
 fn content(n: u32, size: usize) -> Vec<u8> {
@@ -27,7 +37,7 @@ struct Outcome {
 
 /// Streams at 120 frames a second. `lose_every` = 20 loses one packet in 20.
 fn stream(lose_every: u32, seconds: u64) -> Outcome {
-    let phone = Arc::new(Phone::open(KEY, "127.0.0.1:0").unwrap());
+    let phone = Arc::new(Phone::open(vec![KEY], "127.0.0.1:0", None).unwrap());
     let phone_at = phone.address().unwrap();
     let stop = Arc::new(AtomicBool::new(false));
 
@@ -84,7 +94,7 @@ fn stream(lose_every: u32, seconds: u64) -> Outcome {
             while !stop.load(Relaxed) {
                 while let Some(event) = phone.next_event(Duration::ZERO) {
                     match event {
-                        phone::Event::Connected(_) => (connected, key) = (true, true),
+                        phone::Event::Connected(..) => (connected, key) = (true, true),
                         phone::Event::Disconnected => connected = false,
                         phone::Event::Keyframe => key = true,
                         phone::Event::Controls(text) => phone.set_info(text),
@@ -106,8 +116,7 @@ fn stream(lose_every: u32, seconds: u64) -> Outcome {
     let start = Instant::now();
     let end = start + Duration::from_secs(seconds);
     pc::run(
-        &KEY,
-        || vec![proxy_at],
+        only(KEY, proxy_at),
         || format!("second={}\n{CABLE}", start.elapsed().as_secs()).into(),
         |event| {
             if let Some(Event::Info(text)) = &event {
@@ -177,31 +186,26 @@ fn lossy_network_recovers_without_damage() {
 
 #[test]
 fn a_restarted_pc_connects_again() {
-    let phone = Phone::open(KEY, "127.0.0.1:0").unwrap();
+    let phone = Phone::open(vec![KEY], "127.0.0.1:0", None).unwrap();
     let at = phone.address().unwrap();
     for _ in 0..2 {
         let mut connected = false;
         let end = Instant::now() + Duration::from_secs(5);
-        pc::run(
-            &KEY,
-            || vec![at],
-            Vec::new,
-            |event| {
-                connected |= matches!(event, Some(Event::Connected(_)));
-                // Stay for a few pings: the phone only believes a PC that sends valid data.
-                if connected && event.is_none() || Instant::now() > end {
-                    Next::Stop
-                } else {
-                    Next::Go
-                }
-            },
-        )
+        pc::run(only(KEY, at), Vec::new, |event| {
+            connected |= matches!(event, Some(Event::Connected(..)));
+            // Stay for a few pings: the phone only believes a PC that sends valid data.
+            if connected && event.is_none() || Instant::now() > end {
+                Next::Stop
+            } else {
+                Next::Go
+            }
+        })
         .unwrap();
         assert!(connected);
         let events: Vec<_> =
             std::iter::from_fn(|| phone.next_event(Duration::from_millis(300))).collect();
         assert!(
-            matches!(events[0], phone::Event::Connected(_)),
+            matches!(events[0], phone::Event::Connected(..)),
             "{events:?}"
         );
         assert!(events.contains(&phone::Event::Controls(vec![])));
@@ -215,22 +219,116 @@ fn a_restarted_pc_connects_again() {
 
 #[test]
 fn a_wrong_key_never_connects() {
-    let phone = Phone::open(KEY, "127.0.0.1:0").unwrap();
+    let phone = Phone::open(vec![KEY], "127.0.0.1:0", None).unwrap();
     let at = phone.address().unwrap();
     let end = Instant::now() + Duration::from_secs(2);
-    pc::run(
-        &[4; 32],
-        || vec![at],
-        Vec::new,
-        |event| {
-            assert!(event.is_none());
-            if Instant::now() > end {
-                Next::Stop
-            } else {
-                Next::Go
-            }
-        },
-    )
+    pc::run(only([4; 32], at), Vec::new, |event| {
+        assert!(event.is_none());
+        if Instant::now() > end {
+            Next::Stop
+        } else {
+            Next::Go
+        }
+    })
     .unwrap();
     assert_eq!(phone.next_event(Duration::ZERO), None);
+}
+
+/// Who connected, in this order, until `stop` says so.
+fn visit(looks: impl Fn(bool) -> Vec<Look>, stop: impl Fn(&[Key]) -> bool) -> Vec<Key> {
+    let (mut keys, end) = (vec![], Instant::now() + Duration::from_secs(5));
+    pc::run(looks, Vec::new, |event| {
+        if let Some(Event::Connected(_, key)) = event {
+            keys.push(key);
+        } else if event.is_none() && stop(&keys) || Instant::now() > end {
+            return Next::Stop;
+        }
+        Next::Go
+    })
+    .unwrap();
+    keys
+}
+
+#[test]
+fn each_phone_has_its_own_key() {
+    let phone = Phone::open(vec![[8; 32], KEY], "127.0.0.1:0", None).unwrap();
+    let at = phone.address().unwrap();
+    // Two wrong keys first, so their answers must not get in the way.
+    let looks = |connected| match connected {
+        true => vec![],
+        false => [[1; 32], [2; 32], KEY]
+            .map(|key| Look { key, at: vec![at] })
+            .into(),
+    };
+    assert_eq!(visit(looks, |k| !k.is_empty()), [KEY]);
+    let event = phone.next_event(Duration::from_secs(1));
+    assert!(matches!(event, Some(phone::Event::Connected(_, Some(1)))));
+}
+
+#[test]
+fn a_phone_that_is_being_paired_takes_over() {
+    let open = |key| Phone::open(vec![key], "127.0.0.1:0", None).unwrap();
+    let (old, new) = (open(KEY), open([9; 32]));
+    let look = |key, phone: &Phone| {
+        let at = vec![phone.address().unwrap()];
+        vec![Look { key, at }]
+    };
+    let keys = visit(
+        |connected| match connected {
+            true => look([9; 32], &new),
+            false => look(KEY, &old),
+        },
+        |k| k.len() > 1,
+    );
+    assert_eq!(keys[..2], [KEY, [9; 32]]);
+    let events: Vec<_> =
+        std::iter::from_fn(|| old.next_event(Duration::from_millis(300))).collect();
+    assert_eq!(events.last(), Some(&phone::Event::Disconnected));
+}
+
+/// As when the cable starts to work while the phone sends over Wi-Fi.
+#[test]
+fn a_phone_moves_to_another_way() {
+    let phone = Phone::open(vec![KEY], "127.0.0.1:0", None).unwrap();
+    let at = phone.address().unwrap();
+    let moved = Cell::new(false);
+    let looks = |streams: bool| match streams && moved.replace(true) {
+        true => vec![],
+        false => vec![Look {
+            key: KEY,
+            at: vec![at],
+        }],
+    };
+    assert_eq!(visit(looks, |k| k.len() > 1), [KEY, KEY]);
+    let events: Vec<_> =
+        std::iter::from_fn(|| phone.next_event(Duration::from_millis(300))).collect();
+    let connected = |e: &&phone::Event| matches!(e, phone::Event::Connected(..));
+    assert_eq!(events.iter().filter(connected).count(), 2);
+}
+
+#[test]
+fn an_unpaired_pc_meets_the_phone_only_on_its_cable() {
+    let here = Cable(Ipv4Addr::LOCALHOST, 24);
+    let elsewhere = Cable(Ipv4Addr::new(192, 168, 42, 129), 24);
+    for (cable, meets) in [(None, false), (Some(elsewhere), false), (Some(here), true)] {
+        let phone = Phone::open(vec![KEY], "127.0.0.1:0", cable).unwrap();
+        let at = phone.address().unwrap();
+        let (start, mut met, mut frames) = (Instant::now(), false, 0);
+        pc::run(only(CABLE_KEY, at), Vec::new, |event| {
+            phone.send(&content(1, 100), 0, true, false);
+            met |= matches!(event, Some(Event::Connected(..)));
+            frames += matches!(event, Some(Event::Frame { .. })) as u32;
+            match start.elapsed() > Duration::from_millis(1200) {
+                true => Next::Stop,
+                false => Next::Go,
+            }
+        })
+        .unwrap();
+        assert_eq!((met, frames), (meets, 0), "{cable:?}");
+        let event = phone.next_event(Duration::ZERO);
+        assert_eq!(
+            matches!(event, Some(phone::Event::Connected(_, None))),
+            meets
+        );
+    }
 }

@@ -66,6 +66,7 @@ pub struct Look {
     pub success: Tone,
     pub warning: Tone,
     pub error: Tone,
+    info: Tone,
     pub on_status: Color32,
     pub shadow: Color32,
 }
@@ -96,6 +97,7 @@ const DARK: Look = Look {
     success: tone(0x69D98D, 0xDBF2E0, 0x112D1A, 0x2B663E),
     warning: tone(0xFBBA52, 0xF9E9D2, 0x342306, 0x74500F),
     error: tone(0xF97770, 0xFFE3DF, 0x3B1C1A, 0x83423E),
+    info: tone(0x7CB5F5, 0xDBEDFF, 0x13283E, 0x2F5A89),
     on_status: rgb(0x0B0F18),
     shadow: clear(0x01030A, 60),
 };
@@ -126,6 +128,7 @@ const LIGHT: Look = Look {
     success: tone(0x1A763F, 0x0D3A1E, 0xE6F9EA, 0xA1D7AE),
     warning: tone(0x965D14, 0x482800, 0xFFF1DF, 0xE6C18C),
     error: tone(0xBE222A, 0x4E201E, 0xFFEDEA, 0xF7B4AD),
+    info: tone(0x1364B0, 0x123152, 0xE6F5FF, 0xA2CBFB),
     on_status: rgb(0xFFFFFF),
     shadow: clear(0x1C2A47, 22),
 };
@@ -304,6 +307,8 @@ pub enum Mark {
     Ok,
     Caution,
     Error,
+    /// Good to know; nothing to fix.
+    Note,
 }
 
 /// Seconds for the loaders. They move only while something is being waited for, and slowly
@@ -396,6 +401,11 @@ pub fn mark(p: &Painter, c: Pos2, size: f32, mark: Mark, colour: Color32, cut: C
             line(&[(5.4, 5.4), (10.6, 10.6)]);
             line(&[(10.6, 5.4), (5.4, 10.6)]);
         }
+        Mark::Note => {
+            p.circle_filled(c, 7.0 * k, colour);
+            line(&[(8.0, 7.5), (8.0, 11.2)]);
+            p.circle_filled(at(8.0, 4.7), 1.1 * k, cut);
+        }
     }
 }
 
@@ -405,6 +415,7 @@ pub fn tone_of(l: &Look, mark: Mark) -> Tone {
         Mark::Ok | Mark::On => l.success,
         Mark::Caution => l.warning,
         Mark::Error => l.error,
+        Mark::Note => l.info,
         Mark::Off | Mark::Busy | Mark::Film => Tone {
             mark: l.accent,
             text: l.text,
@@ -611,6 +622,45 @@ impl egui::Widget for Button<'_> {
         p.galley(at, galley, front);
         r
     }
+}
+
+/// A small button that is only an icon.
+pub fn small(ui: &mut Ui, rect: Rect, icon_: Icon, name: &str) -> bool {
+    let l = look(ui);
+    let r = ui.interact(rect, ui.id().with(name), Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, name));
+    ring(ui, &r, rect, SMALL);
+    let rect = pressed(ui, &r, rect);
+    ui.painter().rect_filled(rect, SMALL, touch(l, &r));
+    let ink = if r.hovered() { l.text } else { l.text2 };
+    icon(ui.painter(), rect.center(), 16.0, icon_, ink);
+    r.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// One line of a list: what it is and how it's doing. `room` is kept free at its right end.
+pub fn row(ui: &mut Ui, icon_: Icon, name: &str, words: &str, on: bool, room: f32) -> Rect {
+    let l = look(ui);
+    let width = ui.available_width() - 34.0 - room - if on { 24.0 } else { 0.0 };
+    let font = if on { semi(14.0) } else { regular(14.0) };
+    let title = lay(ui, name, font, l.text, width, 19.0);
+    let more = lay(ui, words, regular(13.0), l.text2, width, 18.0);
+    let high = title.size().y + more.size().y;
+    let size = vec2(ui.available_width(), high + 22.0);
+    let (rect, r) = ui.allocate_exact_size(size, Sense::hover());
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, format!("{name}. {words}")));
+    let p = ui.painter();
+    let mid = rect.center().y;
+    let ink = if on { l.accent } else { l.text2 };
+    icon(p, pos2(rect.left() + 11.0, mid), 22.0, icon_, ink);
+    let top = pos2(rect.left() + 34.0, mid - high / 2.0);
+    let below = top + vec2(0.0, title.size().y);
+    p.galley(top, title, l.text);
+    p.galley(below, more, l.text2);
+    if on {
+        let at = pos2(rect.right() - room - 8.0, mid);
+        mark(p, at, 16.0, Mark::On, l.success.mark, l.raised, 0.0);
+    }
+    rect
 }
 
 /// Two buttons that share a row.

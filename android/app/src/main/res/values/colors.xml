@@ -1,3 +1,6 @@
 <resources>
     <color name="icon_background">#3F5D94</color>
+    <!-- The first moment of the app, before Screen.kt draws; values-night has the dark theme. -->
+    <color name="start">#F8FAFE</color>
+    <bool name="start_is_light">true</bool>
 </resources>

@@ -13,12 +13,19 @@ object Core {
   const val KEYFRAME = 3
   const val CONTROLS = 4
 
-  @JvmStatic external fun open(key: ByteArray): Boolean
+  /**
+   * Listens for PCs with one of [keys], 32 bytes each. With [cable], this phone's address there and the
+   * [bits] of its network, also for a PC on that cable that isn't paired yet.
+   */
+  @JvmStatic external fun open(keys: ByteArray, cable: ByteArray?, bits: Int): Boolean
 
   @JvmStatic external fun close()
 
   /** Waits up to half a second for one of the values above; 0 means nothing happened. */
   @JvmStatic external fun event(): Int
+
+  /** Which key the PC behind the last [CONNECTED] has; -1 if it isn't paired yet. */
+  @JvmStatic external fun peer(): Int
 
   /** The camera settings behind the last [CONTROLS]. */
   @JvmStatic external fun controls(): ByteArray

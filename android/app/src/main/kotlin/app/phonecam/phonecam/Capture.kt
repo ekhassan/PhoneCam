@@ -32,6 +32,12 @@ import java.util.concurrent.TimeUnit
 
 const val TAG = "PhoneCam"
 
+/** What [Camera] reports when the phone's camera software crashed. */
+val CRASHES =
+  listOf(CameraDevice.StateCallback.ERROR_CAMERA_DEVICE, CameraDevice.StateCallback.ERROR_CAMERA_SERVICE).map(::cameraError)
+
+private fun cameraError(code: Int) = "camera error $code"
+
 /** One way to run the camera. */
 data class Mode(
   val size: Size,
@@ -40,6 +46,8 @@ data class Mode(
   val template: Int = CameraDevice.TEMPLATE_PREVIEW,
   val useCase: Long? = null,
   val hevc: Boolean = false,
+  /** What the camera runs at. If that is more than [fps], the encoder skips the rest. */
+  val sensorFps: Int = fps,
 ) {
   /** How the PC names it. */
   val label
@@ -74,9 +82,13 @@ class Camera(context: Context, val id: String, onLost: (String) -> Unit) : AutoC
 
   init {
     val answer = ArrayBlockingQueue<Any>(1)
+    var over = false
     fun lost(camera: CameraDevice, why: String) {
-      camera.close()
+      // A crash can end in two calls; the first one says why.
+      if (over) return
+      over = true
       if (!answer.offer(why)) onLost(why)
+      camera.close()
     }
     try {
       @SuppressLint("MissingPermission") // the activity asks first
@@ -89,7 +101,7 @@ class Camera(context: Context, val id: String, onLost: (String) -> Unit) : AutoC
 
           override fun onDisconnected(camera: CameraDevice) = lost(camera, "another app took the camera")
 
-          override fun onError(camera: CameraDevice, error: Int) = lost(camera, "camera error $error")
+          override fun onError(camera: CameraDevice, error: Int) = lost(camera, cameraError(error))
         },
         handler,
       )
@@ -138,6 +150,11 @@ class Capture(
     }
   private val closed = CountDownLatch(1)
 
+  /** True once a frame arrived. */
+  @Volatile
+  var works = false
+    private set
+
   init {
     try {
       startEncoder(onFrame)
@@ -174,6 +191,7 @@ class Capture(
             config = ByteArray(info.size).also(data::get)
             return
           }
+          works = true
           val age = ageUs(info.presentationTimeUs)
           if (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME == 0) {
             onFrame(data, info.offset, info.size, age, false)
@@ -202,6 +220,7 @@ class Capture(
         setInteger(MediaFormat.KEY_BIT_RATE, controls.mbps * 1_000_000)
         setInteger(MediaFormat.KEY_FRAME_RATE, mode.fps)
         setInteger(MediaFormat.KEY_OPERATING_RATE, mode.fps)
+        if (mode.sensorFps > mode.fps) setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, mode.fps.toFloat())
         // Keyframes are big and slow to send, so they are made only when the PC asks.
         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 3600)
         setInteger(MediaFormat.KEY_PRIORITY, 0) // real time
@@ -219,7 +238,7 @@ class Capture(
     val builder =
       camera.device.createCaptureRequest(mode.template).apply {
         addTarget(surface)
-        set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(mode.fps, mode.fps))
+        set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(mode.sensorFps, mode.sensorFps))
         set(CaptureRequest.CONTROL_AF_MODE, autofocus())
         set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
         if (!mode.highSpeed) {

@@ -6,9 +6,10 @@ use crate::Res;
 use crate::engine::{About, Engine, Lost, Speed, Status, Test, Webcam};
 use crate::gpu::create_device;
 use crate::look;
-use crate::settings::{CameraInfo, PhoneInfo, Settings};
+use crate::phones::{self, Phones};
+use crate::settings::{CameraInfo, Link, PhoneInfo, Settings};
 use crate::share::Share;
-use crate::view::{Panel, Pictures, Sheet};
+use crate::view::{Ask, Panel, Pictures, Sheet};
 use egui::{Event, Pos2, Rect, vec2};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -116,13 +117,15 @@ fn shot(
                 })
                 .collect(),
             error: String::new(),
+            id: "a1".into(),
+            plugged: false,
         },
         speed: Some(speed([34.0, 2.2, 3.1, 8.4], true)),
         webcam: Webcam::On,
         ..Default::default()
     };
     let share = Share::open("Local\\PhoneCam.shots")?;
-    let engine = Engine::idle(share, settings.clone(), [7; 32], |_| {})?;
+    let engine = Engine::idle(share, settings.clone(), phones(), |_| {})?;
     let mut panel = Panel::new(Arc::new(engine), false, false)?;
     change(&mut status, &mut settings, &mut panel);
     let pictures = Pictures {
@@ -202,6 +205,22 @@ fn speed([phone, link, pc, obs]: [f64; 4], with_obs: bool) -> Speed {
     }
 }
 
+/// Three phones, used just now, a day ago and long ago.
+fn phones() -> Phones {
+    let (mut phones, now) = (Phones::new(), phones::now());
+    let used = [
+        ("Pixel 7a", 40 * 86400, false),
+        ("Galaxy A57", 86400, true),
+        ("SM-A217F", 0, false),
+    ];
+    for (name, ago, cable) in used {
+        let key = phones.next;
+        phones.used(key, cable, now - ago);
+        phones.named(key, name, name);
+    }
+    phones
+}
+
 fn gone(s: &mut Status) {
     (s.phone, s.speed) = (None, None);
     s.info = PhoneInfo::default();
@@ -224,11 +243,8 @@ fn shots() -> Res<()> {
     let folder = std::env::var("PHONECAM_SHOTS")?;
     let cable = |internet| crate::net::Cable { index: 0, internet };
     let sheet = |sheet| move |_: &mut Status, _: &mut Settings, p: &mut Panel| p.open = Some(sheet);
-    let all: Vec<(
-        &str,
-        Vec<Event>,
-        Box<dyn Fn(&mut Status, &mut Settings, &mut Panel)>,
-    )> = vec![
+    type Change = Box<dyn Fn(&mut Status, &mut Settings, &mut Panel)>;
+    let all: Vec<(&str, Vec<Event>, Change)> = vec![
         (
             "live",
             vec![],
@@ -272,7 +288,7 @@ fn shots() -> Res<()> {
             Box::new(move |s, c, p| {
                 s.cable = Some(cable(false));
                 c.address = "192.168.1".into();
-                p.open = Some(Sheet::Settings);
+                p.open = Some(Sheet::Link);
             }),
         ),
         ("looking", vec![], Box::new(|s, _, _| gone(s))),
@@ -302,7 +318,62 @@ fn shots() -> Res<()> {
                 p.pairing = true;
             }),
         ),
-        ("forget", vec![], Box::new(|_, _, p| p.sure = true)),
+        (
+            "forget",
+            vec![],
+            Box::new(|_, _, p| p.ask = Some(Ask::ForgetAll)),
+        ),
+        (
+            "remove",
+            vec![],
+            Box::new(|_, _, p| {
+                let key = p.engine.phones.lock().unwrap().list[1].key;
+                p.ask = Some(Ask::Forget(key));
+            }),
+        ),
+        (
+            "phones",
+            vec![],
+            Box::new(|s, _, p| {
+                s.who = Some(p.engine.phones.lock().unwrap().list[0].key);
+                p.open = Some(Sheet::Phones);
+            }),
+        ),
+        (
+            "link",
+            vec![],
+            Box::new(|s, _, p| {
+                s.info.plugged = true;
+                p.open = Some(Sheet::Link);
+            }),
+        ),
+        ("plugged", vec![], Box::new(|s, _, _| s.info.plugged = true)),
+        ("moving", vec![], Box::new(|s, _, _| s.moving = true)),
+        (
+            "bycable",
+            vec![],
+            Box::new(|s, _, p| {
+                gone(s);
+                s.plugged = true;
+                (p.pairing, p.by_cable) = (true, true);
+            }),
+        ),
+        (
+            "meets",
+            vec![],
+            Box::new(|s, _, _| {
+                gone(s);
+                s.meets = Some("Galaxy A21s".into());
+            }),
+        ),
+        (
+            "onlycable",
+            vec![],
+            Box::new(|s, c, _| {
+                gone(s);
+                c.link = Link::Cable;
+            }),
+        ),
         (
             "internet",
             vec![],

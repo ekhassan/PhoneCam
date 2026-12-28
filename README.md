@@ -13,7 +13,8 @@ The one phone measured so far, a Galaxy A21s from 2020, needs 84 to 92 ms from r
 ## Use
 
 1. Run `PhoneCam-setup.exe` on the PC and restart OBS if it was open.
-2. Open PhoneCam on the phone, tap **Pair with a PC** and point it at the code in the PC app.
+2. Open PhoneCam on the phone, tap **Scan the code** and point it at the code in the PC app.
+   Or tap **Use a cable** and pair without a code.
 3. In OBS, add a **PhoneCam Live** source.
 
 [The guide](site/src/pages/guide.md) has the rest: Zoom, Teams and browsers, the cable, the camera

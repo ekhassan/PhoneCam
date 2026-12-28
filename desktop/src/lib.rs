@@ -7,6 +7,7 @@ pub mod gpu;
 mod icons;
 mod look;
 pub mod net;
+mod phones;
 pub mod settings;
 pub mod share;
 #[cfg(test)]

@@ -230,7 +230,7 @@ svg{display:block;flex:none}
 /* Toasts come up from behind the deck, over the picture only */
 .pcbox{position:relative}.pcbox .area{position:absolute;inset:40px 0 72px;overflow:hidden;pointer-events:none;z-index:3}.pcbox .toaster{right:calc(16px + var(--side,0px))}
 .blank{display:grid;justify-items:center;text-align:center;gap:6px;max-width:460px}.blank .lens{width:200px;height:200px;margin-bottom:14px}.blank h4{font-size:24px;line-height:1.2;letter-spacing:-.01em}.blank .btn{margin-top:14px}
-.pair{display:grid;grid-template-columns:268px 300px;gap:44px;align-items:center}.pair .qr{width:268px}.pair h4{font-size:28px;line-height:1.15;letter-spacing:-.015em}.pair ol{display:grid;gap:10px;margin:18px 0}.pair li{display:flex;gap:12px}.pair li b{width:14px;color:var(--accent)}
+.pair{display:grid;grid-template-columns:268px 300px;gap:44px;align-items:center}.pair .qr{width:268px}.pair h4{font-size:28px;line-height:1.15;letter-spacing:-.015em}.pair ol{display:grid;gap:10px;margin:18px 0}.pair li{display:flex;gap:12px}.pair li b{flex:none;width:14px;color:var(--accent)}
 .deck{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 10px;position:relative;z-index:3}
 .read{justify-self:start;display:flex;align-items:center;gap:14px;border:0;background:none;padding:8px 10px;border-radius:var(--r-m);cursor:pointer;text-align:left;transition:background-color 120ms ease,transform 160ms var(--ease-out)}
 .read .num{font-size:30px;min-width:82px}.read .ticks i{flex-basis:1.8px}.read .ticks{width:170px;height:24px}.read .fine .mk{display:inline-block;width:12px;height:12px;vertical-align:-1.5px;margin-right:5px}.read .fine{font-size:12px;line-height:1.3;color:var(--text-2);display:block;margin-top:3px}.read .ticks .past{height:24px}.read .ticks .lim{top:-3px;bottom:0}
@@ -269,6 +269,13 @@ svg{display:block;flex:none}
 /* The three that say how it went take the status colour. --m is the mark */
 .f-ask{--sh:80;--m:oklch(.56 .125 62)}.f-stop{--sh:25;--m:oklch(.53 .2 27)}.f-done{--sh:152;--m:oklch(.47 .115 152)}
 :is(.f-ask,.f-stop,.f-done){--f:oklch(.915 .055 var(--sh));--l:oklch(.80 .08 var(--sh));--t:oklch(.21 .04 var(--sh));--t2:oklch(.37 .06 var(--sh))}
+/* Each theme has its own phone. Sending and scanning stay dark: a bright screen costs power, warms the phone and shines at you */
+[data-theme=light] .f-pair{--f:var(--hue-25);--l:var(--hue-300);--t:var(--hue-950);--t2:var(--tone-700)}
+[data-theme=light] .f-ready{--f:var(--hue-100);--l:var(--hue-300);--t:var(--hue-950);--t2:var(--tone-700)}
+[data-theme=light] .f-work{--f:var(--hue-200);--l:var(--hue-400);--t:var(--hue-950);--t2:var(--tone-700)}
+[data-theme=dark] .f-ask{--f:var(--warning-bg);--l:var(--warning-line);--t:var(--warning-text);--t2:color-mix(in srgb,var(--t) 80%,var(--f));--m:var(--warning)}
+[data-theme=dark] .f-stop{--f:var(--error-bg);--l:var(--error-line);--t:var(--error-text);--t2:color-mix(in srgb,var(--t) 80%,var(--f));--m:var(--error)}
+[data-theme=dark] .f-done{--f:var(--success-bg);--l:var(--success-line);--t:var(--success-text);--t2:color-mix(in srgb,var(--t) 80%,var(--f));--m:var(--success)}
 .f-send .mk{--k:oklch(.84 .14 152);display:inline-block;width:20px;height:20px;margin-right:12px}
 .f-scan{--f:#101418;--l:#fff;--t:#fff;--t2:#fff}
 .scan{position:absolute;inset:0;background:radial-gradient(120% 60% at 50% 20%,#8d7a66,#3b332d 70%)}
@@ -277,7 +284,28 @@ svg{display:block;flex:none}
 .scan::after{content:"";position:absolute;inset:60% 0 0;background:linear-gradient(#0000,#000c 60%)}
 .screen .toast{margin:8px 16px 0;width:auto;max-width:none;position:relative;font-size:16px;line-height:22px;padding:15px 16px}.screen .toast .tx>span{font-size:15px;line-height:21px}
 
+/* Connection: how each way to the phone is doing */
+.ways{display:grid;width:100%}.way{display:grid;grid-template-columns:22px 1fr auto;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line);font-size:14px;line-height:1.35}.way:last-child{border:0}.way .ic{width:22px;height:22px;color:var(--text-2)}.way.on .ic{color:var(--accent)}.way.on b{font-weight:600}.way b{font-weight:400}.way small{display:block;font-size:13px;color:var(--text-2)}
+.way .icon{border:0;background:none;color:var(--text-2);width:32px;height:32px;border-radius:var(--r-s);display:grid;place-items:center;cursor:pointer}.way .icon:hover{background:var(--hover);color:var(--text)}.way .icon .ic{width:16px;height:16px;color:inherit}.way .end{display:flex;align-items:center;gap:6px}.sheet .head{display:flex;align-items:center;gap:6px;margin-left:-8px}
+.outs .tool .ic{width:18px;height:18px}
+.pair .seg{margin:16px 0 2px}.pair .look{width:268px;height:268px;border-radius:var(--r-l);background:var(--surface);display:grid;place-items:center;--field:var(--surface)}.pair .look .lens{width:200px;height:200px}.pair li .mk{flex:none;width:14px;height:14px;margin:4px 0 0}.pair li.done{color:var(--text-2)}
+/* Phone: pages with a list. The button for them is top left, where the lens leaves room */
+.screen .round{width:48px;height:48px;border:0;border-radius:50%;background:color-mix(in oklch,var(--t) 14%,transparent);color:var(--t);display:grid;place-items:center;cursor:pointer;flex:none}.screen .round .ic{width:22px;height:22px}.screen .round.none{background:none}.screen>.round{position:absolute;left:20px;top:56px;z-index:2}
+.screen{grid-template-columns:minmax(0,1fr)}.page{padding:12px 20px 0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-content:start}.page header{display:flex;align-items:center;gap:8px;margin:0 0 10px -8px}.page header h4{font-size:26px}
+.prow{display:grid;grid-template-columns:24px 1fr auto;gap:14px;align-items:center;min-height:68px;padding:10px 10px 10px 18px;border:0;border-radius:calc(20px*var(--r));background:color-mix(in oklch,var(--t) 9%,transparent);color:var(--t);text-align:left;font:inherit;line-height:1.3;width:100%}button.prow{cursor:pointer}.prow>.ic{width:24px;height:24px}.prow b{font-weight:600}.prow small{display:block;font-size:14.5px;color:var(--t2)}.prow .go{width:18px;height:18px;margin-right:8px;transform:scaleX(-1);color:var(--t2)}
+.pgroup{padding:16px 18px 18px;border-radius:calc(20px*var(--r));background:color-mix(in oklch,var(--t) 9%,transparent);display:grid;gap:12px}.pgroup b{font-weight:600}.pgroup .seg{background:color-mix(in oklch,var(--t) 9%,transparent);box-shadow:none}.pgroup .seg button{min-height:48px;font-size:16px;color:var(--t)}.pgroup .seg [aria-pressed=true]{background:var(--t);color:var(--f)}
+.brand{display:grid;justify-items:center;text-align:center;gap:4px;padding:6px 0 18px}.brand .logo{width:88px;height:88px;margin-bottom:12px}.brand h4{font-size:26px}
+/* Android's own settings, only to show where the switch is */
+.f-android{--f:#f4f5f8;--l:#d9dce3;--t:#15181e;--t2:#5b616d}[data-theme=dark] .f-android{--f:#0c0e12;--l:#2b2f38;--t:#f1f2f5;--t2:#a5abb7}
+.droid{position:absolute;inset:84px 16px auto;display:grid;gap:12px;z-index:1;line-height:1.35}.droid h5{font-size:22px;font-weight:600;padding:0 12px 10px}.droid div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 20px;border-radius:24px;background:color-mix(in srgb,var(--t) 7%,transparent)}.droid small{display:block;font-size:13.5px;color:var(--t2)}.droid i{width:44px;height:26px;border-radius:13px;background:var(--l);position:relative;flex:none}.droid i::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff}
+.droid .here{box-shadow:0 0 0 3px var(--accent)}.droid .here i{background:var(--accent)}.droid .here i::after{left:21px}
+
 /* ===== 6. THIS PAGE ===== */
+.story{display:grid;gap:20px}.story h3{font-size:18px}.story>p{color:var(--text-2);max-width:66ch;margin-top:-12px}
+.steps-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(640px,1fr));gap:36px 28px}
+.step{min-width:0}.step .pairup{display:flex;gap:18px;align-items:center}.step .win{zoom:.49}.step .phone{zoom:.4}.step figcaption{margin-top:12px;font-size:14px;color:var(--text-2);max-width:62ch}.step figcaption b{display:block;color:var(--text);font-size:15px}
+.step .toast{position:absolute;right:16px;bottom:88px;z-index:5}
+@media(max-width:760px){.steps-row{grid-template-columns:minmax(0,1fr)}.step .pairup{overflow-x:auto}}
 .bar{position:sticky;top:0;z-index:20;background:var(--bg);display:flex;align-items:center;gap:16px;padding:12px clamp(16px,3vw,44px);font-size:14px;transition:box-shadow 160ms ease}
 .bar.stuck{box-shadow:0 1px 0 var(--line)}
 .bar .name{display:flex;align-items:center;gap:10px;font-weight:600}.bar .name .logo{width:26px;height:26px}
@@ -385,6 +413,8 @@ pre{margin:0;font:inherit;white-space:pre-wrap;padding:24px;border-radius:var(--
 <symbol id="i-frame" viewBox="0 0 24 24"><path d="M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3"/></symbol>
 <symbol id="i-image" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.400M5.6 18.4 7 17M17 7l1.4-1.4"/></symbol>
 <symbol id="i-quality" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/><path d="M12 3.500V9M20.5 12H15"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.500"/><path d="M8 10.500V7.500a4 4 0 0 1 8 0v3"/></symbol>
+<symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4M6 4.500h12l-2.500 4.500 2.500 4.500H6"/></symbol>
 <symbol id="i-setup" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
 <symbol id="scene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
  <defs>
@@ -448,7 +478,13 @@ pre{margin:0;font:inherit;white-space:pre-wrap;padding:24px;border-radius:var(--
     <div class="sec" style="margin-top:20px"><p style="margin:0">The PC window works. Open Frame and drag the edges of the picture, or press the delay number. A panel never covers the picture; it moves over to make room.</p></div>
   </section>
 
-  <section id="phone" data-name="Phone"><div class="sec"><div><h2>Phone screens</h2><p>The screen gets darker as the phone gets closer to sending video, amber when it needs you, red when it stopped, and green when it worked. You can tell the state from across the desk.</p></div></div>
+  <section id="link" data-name="Connection"><div class="sec"><div><h2>Cable and Wi-Fi</h2><p>New, for your review. You can pair without a code over a cable, and move from Wi-Fi to the cable from either app. Android has one rule that no app can change: only you can turn on USB tethering. So PhoneCam opens that screen for you and does the rest.</p></div></div>
+    <div class="stories" style="display:grid;gap:64px"></div></section>
+
+  <section id="devices" data-name="Devices"><div class="sec"><div><h2>Paired devices, theme and about</h2><p>New, for your review. Both apps remember what they were paired with and when it was last used, and you can remove one without losing the others. The phone gets its own settings, behind the round button at the top left.</p></div></div>
+    <div class="stories" style="display:grid;gap:64px"></div><div class="story" style="margin-top:64px"><h3>E. On the phone</h3><p>Press the round button on Ready, then try the rows in the big preview at the top.</p><div class="phones" id="phone-new"></div></div></section>
+
+  <section id="phone" data-name="Phone"><div class="sec"><div><h2>Phone screens</h2><p>The screen gets darker as the phone gets closer to sending video, amber when it needs you, red when it stopped, and green when it worked. You can tell the state from across the desk. It follows the phone's own light or dark theme; while it sends video it is always dark.</p></div></div>
     <div class="phones"></div></section>
 
   <section id="colour" data-name="Colour"><div class="sec"><div><h2>Colour</h2><p>Step 800 is today's app icon. Steps 25 to 500 are tints, 600 is the base, 700 to 950 are shades. Click a step to copy it.</p></div></div>
@@ -547,16 +583,33 @@ const num=(n,px)=>`<span class="num" style="font-size:${px}px">${n}<small>ms</sm
 /* ===== PC window ===== */
 const GOOD=[34,2.2,3.1,8.4],SLOW=[72,4.6,.8,3.3];
 const blank=(l,h,t,b='')=>`<div class="blank">${lens(l)}<h4>${h}</h4><p class="soft">${t}</p>${b}</div>`;
-const pairing=`<div class="pair">${CODE}<div><h4>Pair your phone</h4><ol><li><b>1</b>Open PhoneCam on the phone.</li><li><b>2</b>Tap Pair with a PC.</li><li><b>3</b>Point it at this code.</li></ol><p class="fine soft">Keep the code private. A device that has it can receive your phone's camera.</p></div></div>`;
+const ways=on=>`<div class="seg" role="group" aria-label="How to pair" style="width:100%">${[['Scan a code','First start'],['Use a cable','Pair by cable']].map(([t,go],i)=>`<button data-state="${go}" aria-pressed="${i===on}">${t}</button>`).join('')}</div>`;
+const pairing=`<div class="pair">${CODE}<div><h4>Connect your phone</h4>${ways(0)}<ol><li><b>1</b>Open PhoneCam on the phone.</li><li><b>2</b>Tap Scan the code.</li><li><b>3</b>Point it at this code.</li></ol><p class="fine soft">Keep the code private. A device that has it can receive your phone's camera.</p></div></div>`;
+/* Steps before `at` are done. Without `at` every step is done and the phone is there */
+const wired=(l,at)=>{const li=['Plug the phone into this PC.','On the phone, open PhoneCam and tap Use a cable.','Turn on USB tethering there.'].map((t,i)=>`<li class="${i<at?'done':''}">${i<at?mk('ok'):`<b>${i+1}</b>`}${t}</li>`).join('');
+  return`<div class="pair"><div class="look">${lens(l)}</div><div>${at===3?`<h4>Galaxy A21s is on the cable</h4><p class="soft" style="margin:12px 0 20px">Pair it with this PC? It can then connect over Wi-Fi too, without a code.</p><div class="row" style="gap:8px">${btn('Pair this phone',{k:'main',a:'data-state="Under 60 ms" data-toast="The phone is paired"'})}${btn('Not now',{k:'bare',a:'data-state="Pair by cable"'})}</div>`:`<h4>Connect your phone</h4>${ways(1)}<ol>${li}</ol><p class="fine soft">No code needed: only this PC and your phone are on the cable. Some cables can only charge. If nothing happens, try another one.</p>`}</div></div>`};
 const DETAILS=btn('Copy details',{a:'data-details'});
 const STATES={
   Connect:{
-    'First start':{say:'No phone is paired, so the code is the only thing in the window.',ph:'pair',view:pairing},
+    'First start':{say:'No phone is paired. Scan the code, or press Use a cable.',ph:'pair',view:pairing},
     'Looking':{say:'Loading. The dots sweep like a radar on the PC until the phone is found. The phone waits without moving.',ph:'ready',view:blank('search','Looking for your phone','Open PhoneCam on it. Use the same Wi-Fi, or a cable with USB tethering on. It connects by itself.')},
     'Starting':{say:'Loading. The phone is connected and its camera starts.',ph:'send',by:'cable',view:blank('ready','Starting the camera','This takes about a second.')}},
+  Cable:{
+    'Pair by cable':{say:'The other way to pair. The steps tick themselves off, so you see where you are.',ph:'plug',view:wired('search',0)},
+    'Plugged in':{say:'The PC notices the plug. The phone asks for the one thing only you can do.',ph:'tether',view:wired('search',1)},
+    'Phone found':{say:'The PC asks before it pairs, so a phone that is only charging never connects by accident.',ph:'meet',view:wired('ready',3)},
+    'Cable noticed':{say:'You are on Wi-Fi and plug in a cable. Both apps offer to move; nothing happens until you say so.',ph:'sendplug',by:'wifi',d:SLOW,p:81,pic:1,toast:{k:'note',t:'The phone is plugged in',x:'The cable is steadier than Wi-Fi. The picture stops for a few seconds.',b:btn('Use the cable',{a:'data-state="Moving over"'})}},
+    'Moving over':{say:'PhoneCam opens the right screen on the phone. Turn it on, go back to PhoneCam, and the picture is on the cable. Android stops the camera while its settings are open.',ph:'android',by:'wifi',view:blank('search','Turn on USB tethering','The setting is open on the phone. Turn it on there, then go back to PhoneCam.',btn('Stay on Wi-Fi',{a:'data-state="Over 60 ms"'}))},
+    'On the cable':{say:'Done. The bar at the bottom always shows which way is in use.',ph:'send',by:'cable',d:GOOD,p:56,pic:1,toast:{k:'ok',t:'Now on the cable',x:'If you unplug it, PhoneCam goes back to Wi-Fi.'}},
+    'Connection panel':{say:'Press Wi-Fi or Cable in the bar at the bottom. Choose a way yourself, or leave it on Automatic.',ph:'sendplug',by:'wifi',d:SLOW,p:81,pic:1,open:'link'},
+    'Cable came out':{say:'On Automatic, the picture goes on over Wi-Fi by itself.',ph:'sendwifi',by:'wifi',d:SLOW,p:81,pic:1,out:1,toast:{k:'note',t:'Back on Wi-Fi',x:'The cable came out.'}},
+    'Only the cable':{say:'If you chose Cable and it comes out, PhoneCam waits. One press lets it use Wi-Fi again.',ph:'ready',only:1,view:blank('search','Waiting for the cable','You chose to use only the cable. Plug the phone in and turn on USB tethering.',btn('Use Wi-Fi too',{a:'data-state="Over 60 ms"'}))}},
+  Devices:{
+    'Paired phones':{say:'Settings, then Paired phones. The one in use is on top, then the last used.',ph:'sendwifi',by:'wifi',d:SLOW,p:81,pic:1,open:'phones'},
+    'Remove a phone':{say:'Only this phone is removed. The others stay paired.',ph:'sendwifi',by:'wifi',d:SLOW,p:81,pic:1,ask:'one'}},
   Live:{
     'Under 60 ms':{say:'The goal. The check appears only after the filmed test has proved it.',ph:'send',by:'cable',d:GOOD,p:56,ok:1,pic:1},
-    'Over 60 ms':{say:'The real number is always shown, also when it is over the limit. This one is a real reading from your Galaxy A21s.',ph:'send',by:'wifi',d:SLOW,p:81,pic:1},
+    'Over 60 ms':{say:'The real number is always shown, also when it is over the limit. This one is a real reading from your Galaxy A21s.',ph:'sendwifi',by:'wifi',d:SLOW,p:81,pic:1},
     'Without OBS':{say:'The last part of the delay is unknown until OBS shows the source.',ph:'send',by:'cable',d:[34,2.2,3.1,null],pic:1,noobs:1},
     'Testing delay':{say:'The screen shows a pattern for 20 seconds and the phone films it.',ph:'send',by:'cable',d:GOOD,p:56,pic:1,toast:{k:'busy',t:'Point the phone at the pattern',x:'13 seconds left.',steps:[7,20],b:btn('Stop',{a:'data-state="Under 60 ms"'})}},
     'Preview off':{say:'Saves a little work on slow PCs.',ph:'send',by:'cable',d:GOOD,p:56,ok:1,view:blank('on','The preview is off','OBS and the webcam still get the picture.',btn('Show the preview',{a:'data-state="Under 60 ms"'}))}},
@@ -569,15 +622,19 @@ const STATES={
     'Webcam failed':{say:'Error in one part. Press Try again: the same toast turns into the result.',ph:'send',by:'cable',d:GOOD,p:56,pic:1,nocam:1,toast:{k:'error',t:"The Windows webcam didn't start",x:'OBS still gets the picture.',b:btn('Try again',{a:'data-flow="webcam"'})}},
     'Forget phones':{say:'A question, only before something that can’t be undone. The safe answer has the focus.',ph:'ready',by:'cable',d:GOOD,p:56,pic:1,ask:1}}};
 const ALL=Object.assign({},...Object.values(STATES));
-const dialog=(f='')=>`<div class="dialog"><h4>Forget all paired phones?</h4><p class="soft">Each one has to scan a new code before it can connect again.</p><div class="row">${btn('Forget them',{k:'risk',a:f?'':'data-state="First start" data-toast="All phones are forgotten"'})}${btn('Keep them',{k:'main',s:f,a:f?'':'data-state="Under 60 ms"'})}</div></div>`;
+const dialog=(f='',one)=>`<div class="dialog"><h4>${one?'Remove Galaxy A57?':'Forget all paired phones?'}</h4><p class="soft">${one?'It can’t connect to this PC until you pair it again. Your other phones stay.':'Each one has to be paired again before it can connect.'}</p><div class="row">${btn(one?'Remove it':'Forget them',{k:'risk',a:f?'':one?'data-state="Paired phones" data-toast="Galaxy A57 is removed"':'data-state="First start" data-toast="All phones are forgotten"'})}${btn(one?'Keep it':'Keep them',{k:'main',s:f,a:f?'':'data-state="Paired phones"'})}</div></div>`;
 const V={crop:[0,0,0,0],ar:0,turn:0,mirror:false,zoom:1};
+const PHONES=[['Galaxy A21s','Today at 14:10, Wi-Fi'],['Galaxy A57','Yesterday at 20:35, cable'],['Pixel 7a','12 December, Wi-Fi']];
+const way=(i,n,on,t)=>`<div class="way ${on?'on':''}">${ic(i)}<span><b>${n}</b><small>${t}</small></span>${on?mk('on'):''}</div>`;
 const sheets=s=>({
   delay:`<h4>Delay from the camera to OBS</h4>${s.d?`<div class="row" style="justify-content:space-between;width:100%">${num(sum(s.d),52)}${s.ok?`<span class="tag k-ok">${mk('ok')}60 ms verified</span>`:s.noobs?'':sum(s.d)>60?`<span class="tag k-caution">${mk('caution')}${sum(s.d)-60} ms over</span>`:'<span class="tag k-plain">Not tested</span>'}</div>${ticks(s.d)}${parts(s.d)}${s.p?`<p class="fine soft">95% of frames take ${s.p} ms or less.</p>`:''}`:'<p class="soft">Measuring starts with the first picture.</p>'}<hr>${btn('Test real delay',{k:'main wide',i:'timer',off:!s.d||s.noobs,a:'data-state="Testing delay"'})}<p class="fine soft">Films a pattern on your screen for 20 seconds. It catches delay that the phone's clock can miss.</p>`,
   frame:`<h4>Frame</h4>${shapes(V.ar)}<hr><div class="row" style="flex-wrap:nowrap;gap:8px">${btn('Turn left',{i:'left',a:'data-do="left" style="flex:1"'})}${btn('Turn right',{i:'right',a:'data-do="right" style="flex:1"'})}</div>${sw('Mirror',V.mirror,{a:'data-do="mirror"'})}${scale('Zoom',V.zoom.toFixed(1),1,3,'x',{step:.1,a:'data-do="zoom"'})}<div class="row" style="justify-content:space-between;width:100%;flex-wrap:nowrap"><span class="fine soft">Drag the edges of the picture to crop it. Zooming to 2x or more can lower the delay.</span>${btn('Reset',{a:'data-do="reset"'})}</div>`,
   image:`<h4>Image</h4>${scale('Brightness',0,-10,10,'')}${sw('Hold the focus')}${sw('Hold brightness and colour')}${sw("Phone's light")}`,
   quality:`<h4>Quality</h4>${seg(['Back camera','Front camera'],'Back camera','Camera')}${list('Resolution',[['Fastest for this phone'],['1080p, 60 fps','off'],['1080p, 30 fps'],['720p, 30 fps']],'Fastest for this phone')}${scale('Data',8,2,40,' Mbit/s')}${sw('Sharper video (HEVC)',0,{h:'Same data, more detail. May be slower.'})}`,
   out:`<h4>Where the picture goes</h4><div class="opt" style="cursor:default"><span>OBS<small>${s.noobs?'Add the source PhoneCam Live to a scene.':'PhoneCam Live is in your scene.'}</small></span>${mk(s.d&&!s.noobs?'on':'off')}</div><hr>${sw('Webcam',!s.nocam,{h:'For Zoom, Teams and browsers. Choose PhoneCam as the camera there.'})}`,
-  setup:`<h4>Settings</h4>${sw('Show the picture here',s.pic||!s.d,{h:'OBS gets it either way.'})}${sw("Block the phone's internet",1,{h:'The cable carries only video.'})}<label class="field"><span>Phone address, if it isn't found by itself</span><input class="in" placeholder="for example 192.168.1.20"></label><hr><div class="row" style="flex-wrap:nowrap;gap:8px;width:100%">${btn('Pair a phone…',{i:'scan',a:'data-state="First start" style="flex:1"'})}${btn('Forget phones…',{k:'bare',a:'data-state="Forget phones" style="flex:1"'})}</div>`});
+  link:`<h4>Connection</h4>${seg(['Automatic','Cable','Wi-Fi'],s.only?'Cable':'Automatic','Connection')}<p class="fine soft" style="margin-top:-6px">Automatic uses the cable when it can, otherwise Wi-Fi.</p><div class="ways">${way('cable','Cable',s.by==='cable',s.by==='cable'?'In use':s.ph==='sendplug'?'Plugged in. USB tethering is off.':'Not plugged in')}${way('wifi','Wi-Fi',s.by==='wifi',s.by==='wifi'?'In use':s.only?'Not used':s.by?'Takes over if you unplug the cable':'Looking for the phone')}</div>${s.ph==='sendplug'?btn('Use the cable',{k:'main wide',i:'cable',a:'data-state="Moving over"'}):''}<hr>${sw("Block the phone's internet",1,{h:'The cable then carries only video.'})}<label class="field"><span>Phone address, if it isn't found by itself</span><input class="in" placeholder="for example 192.168.1.20"></label>`,
+  setup:`<h4>Settings</h4>${sw('Show the picture here',s.pic||!s.d,{h:'OBS gets it either way.'})}${seg(['System','Light','Dark'],'System','Theme')}<hr>${btn('Paired phones…',{k:'wide',i:'phone',a:'data-open="phones"'})}`,
+  phones:`<div class="head"><button class="btn bare" data-open="setup" aria-label="Back to Settings" style="padding:0;width:36px">${ic('back')}</button><h4>Paired phones</h4></div><div class="ways">${PHONES.map(([n,t],i)=>{const on=!i&&s.by;return`<div class="way ${on?'on':''}">${ic('phone')}<span><b>${n}</b><small>${on?`Connected now, over ${s.by==='cable'?'the cable':'Wi-Fi'}`:t}</small></span><span class="end">${on?mk('on'):''}<button class="icon" data-state="Remove a phone" aria-label="Remove ${n}">${ic('close')}</button></span></div>`}).join('')}</div>${btn('Pair a phone…',{k:'main wide',i:'scan',a:'data-state="First start"'})}${btn('Forget all…',{k:'bare wide',a:'data-state="Forget phones"'})}`});
 const tool=(k,i,t,off)=>`<button class="tool" data-open="${k}" aria-expanded="false" ${off?'disabled':''}>${ic(i)}${t}</button>`;
 function win(s){
   const n=s.d&&sum(s.d);
@@ -585,29 +642,45 @@ function win(s){
   <div class="pic">${s.pic?`<div class="shot" role="img" aria-label="Example picture from the phone"><div class="inner">${scene}</div><div class="crop" hidden>${['Left','Right','Top','Bottom'].map((e,i)=>`<button data-e="${i}" aria-label="${e} edge. Use the arrow keys to crop"></button>`).join('')}</div></div>`:s.view}</div>
   <div class="deck"><button class="read" data-open="delay" aria-expanded="false" aria-label="Delay: ${s.d?n+' ms':'not measured'}. Show details">${s.d?num(n,30):'<span class="num" style="font-size:30px;color:var(--off)">–<small>ms</small></span>'}<span>${ticks(s.d)}<span class="fine">${!s.d?'No picture yet':s.noobs?'to this PC, without OBS':s.ok?mk('ok')+'Verified, under 60 ms':n>60?`${mk('caution')}${n-60} ms over the limit`:'Under 60 ms, not tested'}</span></span></button>
    <div class="tools">${tool('frame','frame','Frame',!s.pic)}${tool('image','image','Image',!s.d)}${tool('quality','quality','Quality',!s.d)}${tool('setup','setup','Settings')}</div>
-   <div class="outs"><button class="tool" data-open="out" aria-expanded="false">${mk(s.d&&!s.noobs?'on':'off')}OBS&ensp;${mk(s.nocam?'error':s.d?'on':'off')}Webcam</button></div></div>
+   <div class="outs"><button class="tool" data-open="link" aria-expanded="false" aria-label="Connection: ${s.by==='cable'?'cable':s.by?'Wi-Fi':'not connected'}">${ic(s.by||(s.only?'cable':'phone'))}${s.by==='cable'?'Cable':s.by?'Wi-Fi':'Not connected'}</button><button class="tool" data-open="out" aria-expanded="false">${mk(s.d&&!s.noobs?'on':'off')}OBS&ensp;${mk(s.nocam?'error':s.d?'on':'off')}Webcam</button></div></div>
   ${Object.entries(sheets(s)).map(([k,h])=>`<div class="sheet" data-pop data-for="${k}" role="group" aria-label="${k}">${h}</div>`).join('')}
-  ${s.ask?`<div class="shade">${dialog()}</div>`:''}</div>`;
+  ${s.ask?`<div class="shade">${dialog('',s.ask==='one')}</div>`:''}</div>`;
 }
 
 /* ===== Phone ===== */
 const aim=`<svg class="aim" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width=".7" stroke-linecap="round" aria-hidden="true"><path d="M1 6V3a2 2 0 0 1 2-2h3M18 1h3a2 2 0 0 1 2 2v3M23 18v3a2 2 0 0 1-2 2h-3M6 23H3a2 2 0 0 1-2-2v-3"/></svg>`;
 const scan=`<div class="scan"><div class="pcs">${CODE}</div>${aim}</div>`;
+const back=(t,to)=>`<header><button class="round none" data-ph="${to}" aria-label="Back">${ic('back')}</button><h4>${t}</h4></header>`;
+const prow=(i,t,x,to)=>`<button class="prow" ${to?`data-ph="${to}"`:''}>${ic(i)}<span><b>${t}</b>${x?`<small>${x}</small>`:''}</span><svg class="ic go" aria-hidden="true"><use href="#i-back"/></svg></button>`;
+const PCS=[['Living room PC','Today at 14:10, Wi-Fi'],['Work laptop','12 December, cable']];
+const menuPage=n=>`<div class="page">${back('Settings','home')}${prow('pc','Paired PCs',n?`${n} PCs`:'None yet',n?'pcs':'home')}<div class="pgroup"><b>Theme</b>${seg(['System','Light','Dark'],'System','Theme','data-pick-theme')}</div>${prow('timer','Measure the camera','Finds the fastest mode again','measure')}${prow('phone','About PhoneCam','Version, privacy and licences','about')}</div>`;
 const PHONE={
-  pair:['Not paired','First start. One thing to do.','pair',lens('off'),'Pair with your PC','Start PhoneCam on your PC. It shows a code.',btn('Pair with a PC',{k:'main',i:'scan'})],
+  pair:['Not paired','First start. Two ways, and both end at the same place.','pair',lens('off'),'Connect to your PC','Start PhoneCam on your PC. Then scan its code, or plug in a cable.',btn('Scan the code',{k:'main',i:'scan'})+btn('Use a cable',{i:'cable',a:'data-state="Pair by cable"'})],
+  plug:['Use a cable','Waits for the plug, then goes on by itself.','work',lens('off'),'Plug in the cable','Connect the phone to your PC with a USB cable. Some cables can only charge.',btn('Scan the code instead',{k:'bare',a:'data-state="First start"'})],
+  tether:['Tethering is off','Amber, because it needs you. The button opens the right screen.','ask',lens('caution'),'Turn on USB tethering','Android lets only you turn it on. PhoneCam opens the screen. Come back here afterwards.',btn('Open the setting',{k:'main',a:'data-state="Phone found"'})+btn('Scan the code instead',{k:'bare',a:'data-state="First start"'})],
+  android:["Android's own screen",'Not ours. This is where the button leads. It looks different on each phone.','android',`<div class="droid"><h5>Hotspot and tethering</h5><div><span>Mobile hotspot<small>Off</small></span><i></i></div><div><span>Bluetooth tethering<small>Off</small></span><i></i></div><div class="here"><span>USB tethering<small>Share over the USB cable</small></span><i></i></div></div>`,'','','',' '],
+  meet:['On the cable','The last step is on the PC.','work',lens('ready'),'Now press Pair on your PC','The cable works. Your PC asks if it may pair this phone.',btn('Cancel',{k:'bare',a:'data-state="First start"'})],
   ask:['Camera not allowed','Opens the phone’s settings if Android won’t ask again.','ask',lens('caution'),'Camera not allowed','PhoneCam needs it to send a picture. It goes to your PC and nowhere else.',btn('Allow the camera',{k:'main'})],
   scan:['Scanning','The code is read by itself.','scan',scan,'Point at the code','',btn('Cancel')],
   wrong:['Wrong code','The camera keeps looking, so just try again.','scan',scan,'','',btn('Cancel'),`<div data-theme="dark">${still({k:'caution',t:"That code isn't from PhoneCam",x:'Scan the one in the PC app.',still:1})}</div>`],
   setup:['Setting up','Loading, only once. The scale fills step by step, never smoothly, because drawing disturbs the measurement.','work',lens('step',.375),'Finding your fastest mode','Mode 4 of 8. This takes up to a minute, only once.',btn('Skip',{k:'bare'})],
-  ready:['Ready','Waiting for the PC without moving, to save the battery.','ready',lens('ready'),'Ready','Start PhoneCam on your PC. Same Wi-Fi, or a cable with USB tethering.',btn('Pair with another PC')+btn('Measure the camera',{k:'bare'})],
-  send:['Sending video','Dark, dimmed and completely still. All power goes to the video.','send',lens('on'),mk('on')+'Sending','720p, 30 fps. Keep this screen open.',''],
+  ready:['Ready','Waiting for the PC without moving, to save the battery.','ready',lens('ready'),'Ready','Start PhoneCam on your PC. It connects by itself, over the cable or the same Wi-Fi.',btn('Use a cable',{i:'cable'})+btn('Pair with another PC',{i:'scan'})],
+  send:['Sending video','Dark, dimmed and completely still. All power goes to the video.','send',lens('on'),mk('on')+'Sending','720p, 30 fps, over the cable. Keep this screen open.',''],
+  sendwifi:['Sending over Wi-Fi','The same, and it says which way the video goes.','send',lens('on'),mk('on')+'Sending','720p, 30 fps, over Wi-Fi. Keep this screen open.',''],
+  sendplug:['Plugged in while sending','The button appears once, when you plug in. Nothing else changes, so the video isn’t disturbed.','send',lens('on'),mk('on')+'Sending','720p, 30 fps, over Wi-Fi. A cable is plugged in.',btn('Use the cable',{i:'cable',a:'data-state="Moving over"'})],
+  menu:['Settings','Theme works at once. System follows the phone. While it sends video the screen is always dark.','work','','','','',menuPage(2)],
+  menu0:['Settings before pairing','The same page is there on the first screen, so About and Theme never need a PC.','work','','','','',menuPage(0)],
+  pcs:['Paired PCs','The last used is on top. Any of them can connect; the phone doesn’t have to choose.','work','','','',btn('Pair with another PC',{k:'main',i:'scan',a:'data-state="First start"'}),`<div class="page">${back('Paired PCs','menu')}${PCS.map(([n,t])=>`<div class="prow">${ic('pc')}<span><b>${n}</b><small>${t}</small></span><button class="round none" data-ph="drop" aria-label="Remove ${n}">${ic('close')}</button></div>`).join('')}</div>`],
+  drop:['Remove a PC','A question, because it can’t be undone. The safe answer is the strong one.','ask',lens('caution'),'Remove Work laptop?','It can’t use this phone’s camera until you pair it again. Your other PCs stay.',btn('Keep it',{k:'main',a:'data-ph="pcs"'})+btn('Remove it',{k:'bare',a:'data-ph="pcs"'})],
+  about:['About','What it is, which version, and where to get help. The links open in the browser.','work','','','','',`<div class="page">${back('About','menu')}<div class="brand">${logo}<h4>PhoneCam</h4><p>Version 0.5.0</p><p>Your phone as a webcam for your PC. The video goes straight to it, never over the internet.</p></div>${prow('lock','Privacy')}${prow('github','Source code','On GitHub')}${prow('flag','Report a problem')}${prow('copy','Licences','PhoneCam and its parts')}</div>`],
   stopped:['Camera stopped','Error, with the way out.','stop',lens('error'),'The camera stopped','Another app may be using it. Close it, then try again.',btn('Try again',{k:'main'})],
   port:['Another app in the way','Two camera apps want the same connection.','stop',lens('error'),'Another app is in the way','Close other phone camera apps, then try again.',btn('Try again',{k:'main'})],
   measure:['Measuring','Loading. Only the scale changes, between modes.','work',lens('step',.625),'Measuring','Mode 6 of 8: 1080p, 30 fps. Leave the phone alone for a moment.',btn('Stop')],
   done:['Measured','The result, and what happens with it.','done',lens('ok'),'73 ms at 720p, 30 fps','That is the fastest this camera can do. PhoneCam uses it from now on.',btn('Done',{k:'main'})],
   none:['No mode worked','Error that doesn’t stop you.','stop',lens('error'),'No answer',"The camera didn't answer. Restart the phone, then measure again.",btn('Measure again',{k:'main'})+btn('Not now',{k:'bare'})]};
-const phone=k=>{const[n,,f,art,h,t,b,m]=PHONE[k];return`<div class="phone" role="group" aria-label="Phone: ${n}"><div class="screen f-${f}">${art}<div class="clock"><span>9:41</span>${ic('wifi')}</div>${m?`<div>${m}</div>`:`<div class="say"><h4>${h}</h4>${t?`<p>${t}</p>`:''}</div>`}<div class="acts">${b}</div></div></div>`};
-$('.phones').innerHTML=Object.keys(PHONE).map(k=>`<figure>${phone(k)}<figcaption><b>${PHONE[k][0]}</b>${PHONE[k][1]}</figcaption></figure>`).join('');
+const phone=k=>{const[n,,f,art,h,t,b,m]=PHONE[k];return`<div class="phone" role="group" aria-label="Phone: ${n}"><div class="screen f-${f}">${art}${k==='pair'||k==='ready'?`<button class="round" data-ph="${k==='pair'?'menu0':'menu'}" aria-label="Settings">${ic('setup')}</button>`:''}<div class="clock"><span>9:41</span>${ic('wifi')}</div>${m?`<div>${m}</div>`:`<div class="say"><h4>${h}</h4>${t?`<p>${t}</p>`:''}</div>`}<div class="acts">${b}</div></div></div>`};
+const NEW=['ready','menu','pcs','drop','about','menu0'],pages=ks=>ks.map(k=>`<figure>${phone(k)}<figcaption><b>${PHONE[k][0]}</b>${PHONE[k][1]}</figcaption></figure>`).join('');
+$('#phone-new').innerHTML=pages(NEW);$('#phone .phones').innerHTML=pages(Object.keys(PHONE).filter(k=>k==='ready'||!NEW.includes(k)));
 
 /* ===== Toasts. The behaviour of Sonner (sonner.emilkowal.ski) in plain JS, because the apps are not React =====
    put() with an id that is on screen changes that toast instead of adding one. */
@@ -645,7 +718,7 @@ function flow(f){const[a,t,x]=FLOWS[f],from=now;winToasts.put({id:'state',k:'bus
 /* ===== Prototype behaviour ===== */
 const pc=$('#pc');let now='';
 $('.states').innerHTML=Object.entries(STATES).map(([g,s])=>`<div><span>${g}</span>${Object.keys(s).map(n=>`<button class="chip" data-state="${n}">${n}</button>`).join('')}</div>`).join('');
-function show(n,keep){now=n;const s=ALL[n];if(!keep)s.toast?winToasts.put({...s.toast,id:'state',life:Infinity}):winToasts.drop('state');pc.innerHTML=win(s);$('#ph').innerHTML=phone(s.ph);logos();$('.caption').textContent=s.say;$$('.chip').forEach(c=>c.setAttribute('aria-pressed',c.textContent===n));if(s.ask)$('.dialog .main',pc).classList.add('is-focus');draw()}
+function show(n,keep){now=n;const s=ALL[n];pc.innerHTML=win(s);if(!keep)s.toast?winToasts.put({...s.toast,id:'state',life:Infinity}):winToasts.drop('state');$('#ph').innerHTML=phone(s.ph);logos();$('.caption').textContent=s.say;$$('.chip').forEach(c=>c.setAttribute('aria-pressed',c.textContent===n));if(s.ask)$('.dialog .main',pc).classList.add('is-focus');if(s.open)openSheet(s.open);draw()}
 /* The same rule as the app: crop first, then cut the aspect ratio from the middle of what is left */
 function cut(){const A=V.turn%2?9/16:16/9;let[l,r,t,b]=V.crop.map(v=>v/100),x=l,y=t,w=1-l-r,h=1-t-b;if(V.ar){const a=A*w/h;if(a>V.ar){const k=w*V.ar/a;x+=(w-k)/2;w=k}else{const k=h*a/V.ar;y+=(h-k)/2;h=k}}return{A,x,y,w,h}}
 function draw(){
@@ -681,11 +754,24 @@ document.addEventListener('click',e=>{
   if(pop&&b.matches('.sel')){const o=b.nextElementSibling.classList.toggle('open');b.setAttribute('aria-expanded',o);return}
   if(pop&&b.matches('[role=option]')&&b.getAttribute('aria-disabled')!=='true'){const v=b.textContent,m=b.parentNode,s=m.previousElementSibling;$$('[role=option]',m).forEach(x=>{x.setAttribute('aria-selected',x===b);$('.ic',x)?.remove()});b.insertAdjacentHTML('beforeend',ic('check'));s.firstElementChild.textContent=v;m.classList.remove('open');s.setAttribute('aria-expanded',false);s.focus();return}
   if(b.matches('.shape')||b.matches('.seg>button')&&!b.closest('[data-pick]'))[...b.parentNode.children].forEach(x=>x.setAttribute('aria-pressed',x===b));
+  if(b.dataset.ph){const k=b.dataset.ph==='menu'&&ALL[now].ph==='pair'?'menu0':b.dataset.ph;$('#ph').innerHTML=phone(k==='home'?(ALL[now].ph==='pair'?'pair':'ready'):k);logos();return}
   if(!pc.contains(b))return;
   if(b.matches('.shape'))V.ar=+b.dataset.ar;const d=b.dataset.do;if(d==='left')V.turn=(V.turn+3)%4;if(d==='right')V.turn=(V.turn+1)%4;
   if(d==='reset'){Object.assign(V,{crop:[0,0,0,0],ar:0,turn:0,mirror:false,zoom:1});$('[data-for=frame]',pc).innerHTML=sheets(ALL[now]).frame}
   draw()});
 document.addEventListener('input',e=>{const t=e.target;if(t.type==='range'){t.style.setProperty('--p',(t.min<0?0:(t.value-t.min)/(t.max-t.min)*100)+'%');t.parentNode.querySelector('output').textContent=(t.step==='0.1'?(+t.value).toFixed(1):t.value)+t.dataset.unit}if(!pc.contains(t))return;if(t.dataset.do==='zoom')V.zoom=+t.value;if(t.dataset.do==='mirror')V.mirror=t.checked;draw()});
+
+/* ===== The connection, step by step. The same screens as in the prototype, standing still ===== */
+const STORIES=[
+  ['Pair with a cable, without a code','For a phone that was never paired, or a PC whose code you can’t scan.',['First start','Pair by cable','Plugged in','Phone found']],
+  ['Move from Wi-Fi to the cable','You started on Wi-Fi and found a cable later.',['Cable noticed','Moving over','On the cable']],
+  ['Choose it yourself','For when Automatic isn’t what you want.',['Connection panel','Cable came out','Only the cable']],
+  ['Your phones, on the PC','Name, when it was last used, and how it was connected. The cross removes one phone, and always asks first.',['Paired phones','Remove a phone']]];
+const story=([h,p,list],n)=>`<div class="story"><h3>${'ABCD'[n]}. ${h}</h3><p>${p}</p><div class="steps-row">${list.map((k,i)=>`<figure class="step"><div class="pairup" inert data-step="${k}">${win(ALL[k])}${phone(ALL[k].ph)}</div><figcaption><b>${i+1}. ${k}</b>${ALL[k].say}</figcaption></figure>`).join('')}</div></div>`;
+$('#link .stories').innerHTML=STORIES.slice(0,3).map(story).join('');$('#devices .stories').innerHTML=story(STORIES[3],3);
+$$('[data-step]').forEach(e=>{const s=ALL[e.dataset.step],w=$('.win',e),shot=$('.shot',w);if(s.toast)w.insertAdjacentHTML('beforeend',still(s.toast));
+  if(s.open){$(`.sheet[data-for=${s.open}]`,w).classList.add('open');$(`[data-open=${s.open}]`,w).setAttribute('aria-expanded',true);$('.pic',w).style.setProperty('--pad','0 336px 0 0')}
+  if(!shot)return;const W=s.open?604:980,H=W*9/16;Object.assign(shot.style,{width:W+'px',height:H+'px'});Object.assign($('.inner',shot).style,{inset:0});Object.assign($('.scene',shot).style,{width:W+'px',height:H+'px',transform:'translate(-50%,-50%)'})});
 
 /* ===== Sheets of states ===== */
 const spec=(h,p,c,w)=>`<div class="spec"><div><h3>${h}</h3><p>${p}</p></div><div class="cells" style="--w:${w||150}px">${c}</div></div>`;
@@ -770,10 +856,13 @@ const ROLES=[['bg','Page and window edge'],['surface','Window'],['raised','Panel
 $('#themes').innerHTML=['dark','light'].map(t=>`<div data-theme="${t}"><h3>${t==='light'?'Light':'Dark'}</h3>${ROLES.map(([k,n])=>`<div class="role"><i style="background:var(--${k})"></i>${n}<code data-hex="${k}" data-t="${t}"></code></div>`).join('')}</div>`).join('');
 const STATS=[['success','ok','Success','It worked, or it is running.'],['warning','caution','Warning','It works, but look at it. Also a delay over 60 ms.'],['error','error','Error','Something stopped, or can’t be undone.'],['info','note','Information','Good to know. Nothing to fix.']];
 $('#stats').innerHTML=STATS.map(([c,k,n,p])=>`<div class="k-${k}"><h4>${mk(k)}${n}</h4><p>${p}</p>${[['','Mark and button'],['-bg','Toast'],['-line','Outline'],['-text','Text']].map(([s,l])=>`<button data-stat="${c+s}"><i style="background:var(--${c+s})"></i>${l}<span></span></button>`).join('')}</div>`).join('');
-const PAIRS=[['text','surface',4.5,'Text'],['text','raised',4.5,'Text in panels'],['text-2','bg',4.5,'Second text, page'],['text-2','surface',4.5,'Second text, window'],['text-2','raised',4.5,'Second text, panels'],['text-2','field',4.5,'Second text, empty window'],['text-2','well',4.5,'Hint in a field'],['on-accent','accent',4.5,'Main button'],['on-accent','accent-hover',4.5,'Main button, pointed at'],['on-accent','accent-press',4.5,'Main button, pressed'],['accent','raised',4.5,'Quiet button'],['on-pick','pick',4.5,'Chosen'],['on-loud','loud',4.5,'Tooltip'],...['success','warning','error','info'].flatMap(k=>{const n=k[0].toUpperCase()+k.slice(1);return[[k+'-text',k+'-bg',4.5,n+' toast'],['on-status',k,4.5,n+' button'],[k,k+'-bg',3,n+' mark in a toast'],[k,'raised',3,n+' mark in a panel'],[k,'bg',3,n+' mark on the page']]}),['error-text','raised',4.5,'Risky button'],['error-text','bg',4.5,'Field error'],['edge','raised',3,'Control border'],['edge','well',3,'Field border'],['focus','raised',3,'Focus ring'],['m3','raised',3,'Faintest delay line'],
-  ...[['pair',600,25,100],['ready',700,25,200],['work',800,50,300],['send',950,200,300],].flatMap(([n,f,t,t2])=>[[`hue-${t}`,`hue-${f}`,4.5,`Phone, ${n}`],[`hue-${t2}`,`hue-${f}`,4.5,`Phone, ${n}, second text`]]),
-  ...[['ask',80,'.56 .125 62'],['stop',25,'.53 .2 27'],['done',152,'.47 .115 152']].flatMap(([n,h,m])=>{const f=`oklch(.915 .055 ${h})`,t=`oklch(.21 .04 ${h})`;return[[t,f,4.5,`Phone, ${n}`],[`oklch(.37 .06 ${h})`,f,4.5,`Phone, ${n}, second text`],[`oklch(${m})`,f,3,`Phone, ${n}, mark`]]})];
-const audit=t=>PAIRS.map(([a,b,min,n])=>({n,a,b,min,r:ratio(val(a,t),val(b,t))}));
+const PAIRS=[['text','surface',4.5,'Text'],['text','raised',4.5,'Text in panels'],['text-2','bg',4.5,'Second text, page'],['text-2','surface',4.5,'Second text, window'],['text-2','raised',4.5,'Second text, panels'],['text-2','field',4.5,'Second text, empty window'],['text-2','well',4.5,'Hint in a field'],['on-accent','accent',4.5,'Main button'],['on-accent','accent-hover',4.5,'Main button, pointed at'],['on-accent','accent-press',4.5,'Main button, pressed'],['accent','raised',4.5,'Quiet button'],['on-pick','pick',4.5,'Chosen'],['on-loud','loud',4.5,'Tooltip'],...['success','warning','error','info'].flatMap(k=>{const n=k[0].toUpperCase()+k.slice(1);return[[k+'-text',k+'-bg',4.5,n+' toast'],['on-status',k,4.5,n+' button'],[k,k+'-bg',3,n+' mark in a toast'],[k,'raised',3,n+' mark in a panel'],[k,'bg',3,n+' mark on the page']]}),['error-text','raised',4.5,'Risky button'],['error-text','bg',4.5,'Field error'],['edge','raised',3,'Control border'],['edge','well',3,'Field border'],['focus','raised',3,'Focus ring'],['m3','raised',3,'Faintest delay line']];
+const BLUE=([n,f,t,t2])=>[[`hue-${t}`,`hue-${f}`,4.5,`Phone, ${n}`],[`hue-${t2}`,`hue-${f}`,4.5,`Phone, ${n}, second text`]];
+const PHONE_PAIRS={
+  dark:[...[['pair',600,25,100],['ready',700,25,200],['work',800,50,300]].flatMap(BLUE),...[['ask','warning'],['stop','error'],['done','success']].flatMap(([n,k])=>[[k+'-text',k+'-bg',4.5,`Phone, ${n}`],[k,k+'-bg',3,`Phone, ${n}, mark`]])],
+  light:[...[['pair',25],['ready',100],['work',200]].flatMap(([n,f])=>[['hue-950',`hue-${f}`,4.5,`Phone, ${n}`],['tone-700',`hue-${f}`,4.5,`Phone, ${n}, second text`]]),
+  ...[['ask',80,'.56 .125 62'],['stop',25,'.53 .2 27'],['done',152,'.47 .115 152']].flatMap(([n,h,m])=>{const f=`oklch(.915 .055 ${h})`,t=`oklch(.21 .04 ${h})`;return[[t,f,4.5,`Phone, ${n}`],[`oklch(.37 .06 ${h})`,f,4.5,`Phone, ${n}, second text`],[`oklch(${m})`,f,3,`Phone, ${n}, mark`]]})]};
+const audit=t=>[...PAIRS,...BLUE(['send',950,200,300]),...PHONE_PAIRS[t]].map(([a,b,min,n])=>({n,a,b,min,r:ratio(val(a,t),val(b,t))}));
 
 /* ===== Your choices, saved in this browser ===== */
 const HUES=[['Petrol',222,1],['Cobalt',262,1.2],['Plum',325,1.1],['Copper',45,1.1],['Moss',150,1],['Graphite',222,0]];
@@ -804,7 +893,7 @@ function apply(){
 const NAMES=[...new Set([...ROLES.map(r=>r[0]),...PAIRS.flatMap(p=>[p[0],p[1]]).filter(n=>!/^(hue-|oklch)/.test(n)),'m1','m2',...STATS.map(s=>s[0]+'-line')])];
 const tokens=()=>[...HSTEPS.map(n=>`hue-${n}: ${hex(val('hue-'+n,'light'))}`),...TSTEPS.map(n=>`tone-${n}: ${hex(val('tone-'+n,'light'))}`),...['light','dark'].flatMap(t=>['',t,...NAMES.map(n=>`${n}: ${hex(val(n,t))}`)])].join('\n');
 $('#copy-summary').onclick=()=>copy(summary(),'Decisions copied');$('#copy-tokens').onclick=()=>copy(tokens(),'Colour values copied');
-apply();show('Under 60 ms');
+apply();show('Paired phones');
 /* The window and phone shrink to fit, but stay readable on small screens */
 const fit=()=>{const b=$('.both'),w=$('.both-wrap').clientWidth-2*parseFloat(getComputedStyle($('.both-wrap')).paddingLeft);b.style.zoom=Math.max(.62,Math.min(1.08,w/1350));draw()};
 addEventListener('resize',fit);fit();document.fonts.ready.then(fit);

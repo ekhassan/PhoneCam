@@ -14,9 +14,11 @@ The people who make PhoneCam never receive any data from you.
   you choose it there, such as OBS or a video call. What they do with it is up to them.
 - **Network.** The internet permission in Android is needed for any network connection, also inside
   your home. PhoneCam finds the other device by a message on your own network.
-- **What is stored.** On the phone: the pairing key and the camera's fastest mode. On the PC: the
-  pairing key and your settings, in `%LOCALAPPDATA%\PhoneCam`. None of it leaves your devices.
-  Removing the phone app deletes its data; on the PC, delete that folder.
+- **What is stored.** Each app keeps a list of the devices you paired: their pairing key and name,
+  when they were last used, and whether that was over the cable or Wi-Fi. The phone also keeps its
+  theme and the camera's fastest mode, and the PC its settings, in `%LOCALAPPDATA%\PhoneCam`. The two
+  apps tell each other their device's name, and nobody else. You can remove a device from the list at
+  any time. Removing the phone app deletes its data; on the PC, delete that folder.
 - **This website.** GitHub hosts it, and sees the internet address of its visitors, as every web host
   does. The site has no cookies, no statistics, and loads nothing from other companies.
 - **Children.** PhoneCam collects no data from anybody, including children.

@@ -9,7 +9,12 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 pub type Key = [u8; 32];
 
-/// A new random key for a QR code.
+/// For the first meeting over a USB cable, where there is no code to scan. Everybody knows it, so
+/// it proves nothing: each end has to make sure of the cable and ask its user before it gives or
+/// takes a real key, and no video goes over it.
+pub const CABLE_KEY: Key = *b"PhoneCam pairing over USB cable!";
+
+/// A new random key for one phone.
 pub fn new_key() -> Key {
     let mut key = [0; 32];
     getrandom::fill(&mut key).expect("the system has random numbers");

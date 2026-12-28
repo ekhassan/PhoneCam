@@ -3,17 +3,18 @@
 
 use crate::control::{self, Control};
 use crate::gpu::Gpu;
-use crate::settings::{PhoneInfo, Settings};
+use crate::phones::{self, Phones};
+use crate::settings::{Link, PhoneInfo, Settings};
 use crate::share::{Share, Times};
 use crate::stats::{percentile, qpc, qpc_per_ms};
 use crate::{Res, delay, net, webcam};
-use phonecam_core::crypto::Key;
-use phonecam_core::pc::{self, Event, Next};
+use phonecam_core::crypto::{CABLE_KEY, Key};
+use phonecam_core::pc::{self, Event, Look, Next};
 use phonecam_core::phone::CABLE;
 use phonecam_core::{PORT, now_us};
-use std::cell::Cell;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::atomic::{AtomicBool, Ordering::*};
+use std::cell::{Cell, RefCell};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, Thread};
@@ -23,6 +24,8 @@ use std::time::{Duration, Instant};
 pub struct Status {
     /// The phone's address while it is connected.
     pub phone: Option<IpAddr>,
+    /// Which of the paired phones that is.
+    pub who: Option<Key>,
     /// Set while the phone is connected by cable.
     pub cable: Option<net::Cable>,
     pub info: PhoneInfo,
@@ -36,6 +39,14 @@ pub struct Status {
     pub test: Test,
     /// Windows is asking about the cable's internet.
     pub asking: bool,
+    /// The name of an unpaired phone on the cable that asks to be paired.
+    pub meets: Option<String>,
+    /// The user said yes to it.
+    pub pairing: bool,
+    /// A phone hangs on this PC's USB. Only looked at while pairing.
+    pub plugged: bool,
+    /// The phone was asked to show its tethering settings, to go on over the cable.
+    pub moving: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -109,8 +120,15 @@ pub struct Engine {
     pub retry_webcam: AtomicBool,
     pub stop_test: AtomicBool,
     pub(crate) stop: AtomicBool,
-    key: Mutex<Key>,
-    new_key: AtomicBool,
+    pub phones: Mutex<Phones>,
+    /// The window shows how to pair, so a new phone may take over from the one in use.
+    pub wants_new: AtomicBool,
+    /// The user said no to the phone on the cable. It isn't offered again until this is cleared.
+    pub declined: AtomicBool,
+    /// Which request to show the tethering settings the phone gets; 0 for none.
+    tether: AtomicU64,
+    /// Ends this search or connection and starts a new one.
+    pub(crate) again: AtomicBool,
     /// The decoder lost its place and needs a keyframe.
     broken: AtomicBool,
     tell: Box<dyn Fn(News) + Send + Sync>,
@@ -126,10 +144,10 @@ impl Engine {
     pub fn start(
         share: Share,
         settings: Settings,
-        key: Key,
+        phones: Phones,
         tell: impl Fn(News) + Send + Sync + 'static,
     ) -> Res<Running> {
-        let engine = Arc::new(Self::idle(share, settings, key, tell)?);
+        let engine = Arc::new(Self::idle(share, settings, phones, tell)?);
         net::watch();
         let (tx, rx) = channel();
         let e = engine.clone();
@@ -157,7 +175,7 @@ impl Engine {
     pub(crate) fn idle(
         share: Share,
         settings: Settings,
-        key: Key,
+        phones: Phones,
         tell: impl Fn(News) + Send + Sync + 'static,
     ) -> Res<Self> {
         Ok(Self {
@@ -169,8 +187,11 @@ impl Engine {
             retry_webcam: AtomicBool::new(false),
             stop_test: AtomicBool::new(false),
             stop: AtomicBool::new(false),
-            key: Mutex::new(key),
-            new_key: AtomicBool::new(false),
+            phones: Mutex::new(phones),
+            wants_new: AtomicBool::new(false),
+            declined: AtomicBool::new(false),
+            tether: AtomicU64::new(0),
+            again: AtomicBool::new(false),
             broken: AtomicBool::new(false),
             tell: Box::new(tell),
         })
@@ -189,14 +210,57 @@ impl Engine {
         }
     }
 
-    /// Phones paired with the old key can't connect any more.
-    pub fn use_key(&self, key: Key) {
-        *self.key.lock().unwrap() = key;
-        self.new_key.store(true, SeqCst);
+    /// Changes the paired phones and saves them.
+    fn remember(&self, change: impl FnOnce(&mut Phones) -> bool) {
+        let mut phones = self.phones.lock().unwrap();
+        if change(&mut phones)
+            && let Err(e) = phones.save()
+        {
+            drop(phones);
+            self.change(|s| s.problem = Some((About::Settings, e.to_string())));
+        }
     }
 
-    pub fn key(&self) -> Key {
-        *self.key.lock().unwrap()
+    /// Forgets one phone, or all of them. If it is connected, it is let go.
+    pub fn forget(&self, which: Option<Key>) -> Res<()> {
+        self.phones.lock().unwrap().forget(which)?;
+        let who = self.status.lock().unwrap().who;
+        if which.is_none() || which == who {
+            self.again.store(true, SeqCst);
+        }
+        Ok(())
+    }
+
+    /// The user's answer to the phone on the cable that asks to be paired.
+    pub fn pair(&self, yes: bool) {
+        self.declined.store(!yes, SeqCst);
+        if yes {
+            self.change(|s| s.pairing = true);
+        } else {
+            self.again.store(true, SeqCst);
+        }
+    }
+
+    /// Asks the phone to show its tethering settings, or takes that back. The cable itself is
+    /// noticed as soon as it works.
+    pub fn move_to_cable(&self, go: bool) {
+        // A new number each time, also after a restart: the phone acts on each only once.
+        self.tether
+            .store(if go { phones::now() } else { 0 }, SeqCst);
+        self.change(|s| s.moving = go);
+    }
+
+    /// After the user chose another way to the phone.
+    pub fn use_link(&self, link: Link) {
+        let status = self.status.lock().unwrap();
+        let fits = match link {
+            Link::Auto => true, // the cable takes over by itself, see `receive`
+            Link::Cable => status.cable.is_some(),
+            Link::Wifi => status.cable.is_none(),
+        };
+        if !fits {
+            self.again.store(true, SeqCst);
+        }
     }
 
     /// Films the screen to measure the real delay up to OBS. The result goes into the status.
@@ -247,51 +311,148 @@ impl Engine {
         });
     }
 
-    /// Runs one search and connection after another, until the key changes or the app ends.
+    /// Runs one search and connection after another, until something else is wanted or the app ends.
     fn receive(&self, tx: &std::sync::mpsc::Sender<(Event, i64)>) -> std::io::Result<()> {
-        self.new_key.store(false, SeqCst);
-        let typed = || {
-            self.settings
-                .lock()
-                .unwrap()
-                .address
-                .trim()
-                .parse::<IpAddr>()
+        self.again.store(false, SeqCst);
+        let link = || {
+            let s = self.settings.lock().unwrap();
+            // A typed address is used as it is; only the cable has none that could be known.
+            let typed = s.address.trim().parse::<IpAddr>().ok();
+            (s.link, typed.filter(|_| s.link != Link::Cable))
         };
-        let cable_only = Cell::new(false);
-        let targets = || {
-            cable_only.set(!cable_only.get());
-            match typed() {
-                Ok(ip) => vec![SocketAddr::new(ip, PORT)],
-                Err(_) => net::targets(&net::networks(), cable_only.get()),
-            }
-        };
+        // An unpaired phone on the cable is connected: it asks to be paired and sends no video.
+        let meeting = Cell::new(false);
+        let connected = Cell::new(None);
         let by_cable = Cell::new(false);
+        // Where the connected phone may be on a cable. Looked up again when an address changes, not
+        // each time, because that would hold up the video.
+        let on_cable = RefCell::new(vec![]);
+        let looks = |streams: bool| {
+            let pairs = self.wants_new.load(Relaxed);
+            let mut looks = vec![];
+            if streams {
+                if meeting.get() {
+                    return looks;
+                }
+                // The cable takes over from Wi-Fi, whether it came later or only answered later.
+                if let Some(key) = connected.get()
+                    && !by_cable.get()
+                    && link() == (Link::Auto, None)
+                {
+                    if net::CHANGED.swap(false, SeqCst) {
+                        *on_cable.borrow_mut() = net::tethered(&net::networks());
+                    }
+                    let at = on_cable.borrow().clone();
+                    looks.push(Look { key, at });
+                }
+                if !pairs {
+                    return looks;
+                }
+            }
+            let networks = net::networks();
+            let phones = net::tethered(&networks);
+            let plugged = pairs && (!phones.is_empty() || net::plugged());
+            if self.status.lock().unwrap().plugged != plugged {
+                self.change(|s| s.plugged = plugged);
+            }
+            let (link, typed) = link();
+            let at = match typed {
+                Some(ip) => vec![SocketAddr::new(ip, PORT)],
+                None => net::targets(&networks, link),
+            };
+            let known = self.phones.lock().unwrap();
+            let paired = known.list.iter().map(|p| p.key).filter(|_| !streams);
+            let look = |key| Look {
+                key,
+                at: at.clone(),
+            };
+            looks.extend(paired.chain([known.next]).map(look));
+            // After the paired ones, so that a phone that is paired already answers to its own key.
+            if (pairs || link != Link::Wifi) && !self.declined.load(Relaxed) {
+                looks.push(Look {
+                    key: CABLE_KEY,
+                    at: phones,
+                });
+            }
+            looks
+        };
+        let (id, next) = {
+            let phones = self.phones.lock().unwrap();
+            (phones.id.clone(), phones.next)
+        };
+        let next = Cell::new(next);
+        let me = format!("pc={}\npcid={id}", phones::pc_name());
         let controls = || {
-            let mut text = self.settings.lock().unwrap().for_phone();
+            let mut text = me.clone();
+            if meeting.get() {
+                if self.status.lock().unwrap().pairing {
+                    text += &format!("\nkey={}", phones::to_hex(&next.get()));
+                }
+                return text.into_bytes();
+            }
+            text = format!("{}\n{text}", self.settings.lock().unwrap().for_phone());
             if by_cable.get() {
                 text += &format!("\n{CABLE}");
             }
+            let tether = self.tether.load(Relaxed);
+            if tether != 0 {
+                text += &format!("\ntether={tether}");
+            }
             text.into_bytes()
         };
-        let mut connected = false;
         let mut started = Some(Instant::now());
-        // The USB networks that were there when the phone was found another way.
-        let mut tried: Option<Vec<Ipv4Addr>> = None;
-        let usb = || {
-            let usable = |n: &net::Network| n.usb && !n.ip.is_link_local();
-            let networks = net::networks().into_iter().filter(usable);
-            networks.map(|n| n.ip).collect::<Vec<_>>()
+        let left = |key: Option<Key>| {
+            if let Some(key) = key {
+                let cable = by_cable.get();
+                self.remember(|p| {
+                    p.used(key, cable, phones::now());
+                    true
+                });
+            }
         };
-        pc::run(&self.key(), targets, controls, |event| {
-            match event {
-                Some(Event::Connected(phone)) => {
-                    connected = true;
-                    net::CHANGED.store(false, SeqCst);
-                    by_cable.set(net::cable(&net::networks(), phone.ip()).is_some());
-                    tried = Some(usb());
+        pc::run(looks, controls, |event| {
+            let mut event = event;
+            match &event {
+                Some(Event::Connected(_, key)) if *key == CABLE_KEY => {
+                    meeting.set(true);
+                    next.set(self.phones.lock().unwrap().next);
+                    self.change(|s| (s.meets, s.pairing) = (Some(String::new()), false));
+                    event = None;
                 }
-                Some(Event::Disconnected) => (connected, tried) = (false, None),
+                Some(Event::Info(text)) if meeting.get() => {
+                    let info = PhoneInfo::parse(&String::from_utf8_lossy(text));
+                    self.change(|s| s.meets = Some(info.name));
+                    event = None;
+                }
+                Some(_) if meeting.get() => {
+                    if matches!(event, Some(Event::Disconnected)) {
+                        meeting.set(false);
+                        self.change(|s| s.meets = None);
+                    }
+                    event = None;
+                }
+                Some(Event::Connected(phone, key)) => {
+                    connected.set(Some(*key));
+                    net::CHANGED.store(false, SeqCst);
+                    let networks = net::networks();
+                    let cable = net::cable(&networks, phone.ip()).is_some();
+                    by_cable.set(cable);
+                    *on_cable.borrow_mut() = net::tethered(&networks);
+                    self.tether.store(0, SeqCst);
+                    self.remember(|p| {
+                        p.used(*key, cable, phones::now());
+                        true
+                    });
+                }
+                Some(Event::Info(text)) => {
+                    let info = PhoneInfo::parse(&String::from_utf8_lossy(text));
+                    if let Some(key) = connected.get() {
+                        self.remember(|p| p.named(key, &info.id, &info.name));
+                    }
+                }
+                Some(Event::Disconnected) => {
+                    left(connected.take());
+                }
                 _ => {}
             }
             if let Some(event) = event {
@@ -301,14 +462,7 @@ impl Engine {
                 started = None;
                 self.solved(About::Network);
             }
-            // A cable plugged in later takes over from Wi-Fi: search again, there first.
-            let new_cable = connected
-                && net::CHANGED.swap(false, SeqCst)
-                && typed().is_err()
-                && usb()
-                    .iter()
-                    .any(|ip| !tried.iter().flatten().any(|t| t == ip));
-            if new_cable || self.stop.load(Relaxed) || self.new_key.load(SeqCst) {
+            if self.stop.load(Relaxed) || self.again.load(SeqCst) {
                 Next::Stop
             } else if self.broken.swap(false, Relaxed) {
                 Next::Keyframe
@@ -316,7 +470,11 @@ impl Engine {
                 Next::Go
             }
         })?;
-        if connected {
+        if meeting.get() {
+            self.change(|s| s.meets = None);
+        }
+        if connected.get().is_some() {
+            left(connected.take());
             let _ = tx.send((Event::Disconnected, qpc()));
         }
         Ok(())
@@ -336,11 +494,12 @@ impl Engine {
                 Err(RecvTimeoutError::Disconnected) => break,
             };
             match event {
-                Event::Connected(phone) => {
+                Event::Connected(phone, key) => {
                     meter = Meter::default();
                     let cable = net::cable(&net::networks(), phone.ip());
                     self.change(|s| {
                         (s.phone, s.cable) = (Some(phone.ip()), cable);
+                        (s.who, s.moving) = (Some(key), false);
                         s.lost = Lost::No;
                         s.problem = None;
                     });
@@ -352,6 +511,7 @@ impl Engine {
                     self.settings.lock().unwrap().forget_moment();
                     self.change(|s| {
                         (s.phone, s.cable, s.speed) = (None, None, None);
+                        s.who = None;
                         s.lost = if s.info.error.starts_with(CAMERA_STOPPED) {
                             Lost::Camera
                         } else {

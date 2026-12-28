@@ -1,9 +1,11 @@
 //! This PC's networks: where to look for the phone, and keeping the internet off its cable.
 
 use crate::Res;
+use crate::settings::Link;
 use std::ffi::c_void;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use windows::Win32::Devices::DeviceAndDriverInstallation::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::NetworkManagement::IpHelper::*;
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
@@ -20,7 +22,7 @@ pub struct Network {
     pub ip: Ipv4Addr,
     broadcast: Ipv4Addr,
     pub(crate) index: u32,
-    /// A USB device: a tethered phone, or an ordinary network adapter in a USB port.
+    /// In a USB port: a tethered phone, or an ordinary network adapter, but not for Wi-Fi.
     pub usb: bool,
     /// Who gave out the address. A tethered phone does that itself.
     dhcp: Option<Ipv4Addr>,
@@ -83,7 +85,9 @@ pub fn networks() -> Vec<Network> {
                 let Some(ip) = (unsafe { v4(&u.Address) }).filter(|ip| !ip.is_loopback()) else {
                     continue;
                 };
-                let usb = *usb.get_or_insert_with(|| is_usb(unsafe { a.AdapterName.to_string() }));
+                let usb = *usb.get_or_insert_with(|| {
+                    a.IfType != IF_TYPE_IEEE80211 && is_usb(unsafe { a.AdapterName.to_string() })
+                });
                 out.push(Network {
                     ip,
                     broadcast: broadcast(ip, u.OnLinkPrefixLength),
@@ -158,14 +162,46 @@ fn may_route(index: u32, family: ADDRESS_FAMILY) -> bool {
     known && !row.DisableDefaultRoutes
 }
 
-/// Where to look for the phone. With a USB network, every other try goes only there, so a phone
-/// on both is always found over the cable.
-pub fn targets(networks: &[Network], cable_only: bool) -> Vec<SocketAddr> {
-    let cable_only = cable_only && networks.iter().any(|n| n.usb);
-    let wanted = networks.iter().filter(|n| n.usb == cable_only);
+/// Where to look for the phone. The first answer counts, so the cable comes first; it is also faster.
+pub fn targets(networks: &[Network], link: Link) -> Vec<SocketAddr> {
+    let mut wanted: Vec<_> = networks
+        .iter()
+        .filter(|n| match link {
+            Link::Auto => true,
+            Link::Cable => n.usb,
+            Link::Wifi => !n.usb,
+        })
+        .collect();
+    wanted.sort_by_key(|n| !n.usb);
     wanted
+        .iter()
         .map(|n| (n.broadcast, phonecam_core::PORT).into())
         .collect()
+}
+
+/// The phones at the other end of a cable, paired or not: each gave out the address there.
+pub fn tethered(networks: &[Network]) -> Vec<SocketAddr> {
+    let usb = networks.iter().filter(|n| n.usb);
+    usb.filter_map(|n| Some((n.dhcp?, phonecam_core::PORT).into()))
+        .collect()
+}
+
+/// Whether a phone is plugged in, with or without tethering, as far as Windows shows it: as a
+/// place for files, or for programs that make apps.
+pub fn plugged() -> bool {
+    [
+        w!("{EEC5AD98-8080-425F-922A-DABF3DE3F69A}"),
+        w!("{3F966BD9-FA04-4EC5-991C-D326973B5128}"),
+    ]
+    .into_iter()
+    .any(|class| {
+        let mut list = [0u16; 8192];
+        let flags = CM_GETIDLIST_FILTER_CLASS | CM_GETIDLIST_FILTER_PRESENT;
+        let known = unsafe { CM_Get_Device_ID_ListW(class, &mut list, flags) } == CR_SUCCESS;
+        // Memory sticks are places for files too, but not directly on USB.
+        let mut names = list.split(|c| *c == 0);
+        known && names.any(|n| String::from_utf16_lossy(n).starts_with("USB\\"))
+    })
 }
 
 /// The cable to this phone. None if it is connected in another way.
@@ -258,10 +294,16 @@ mod tests {
         };
         let (home, phone) = (network(1, false), network(2, true));
         let both = [home.clone(), phone];
-        let to = |last| vec![SocketAddr::from(([10, 0, last, 255], phonecam_core::PORT))];
-        assert_eq!(targets(&both, true), to(2));
-        assert_eq!(targets(&both, false), to(1));
-        assert_eq!(targets(&[home], true), to(1)); // no cable: no try is wasted
+        let to = |last| SocketAddr::from(([10, 0, last, 255], phonecam_core::PORT));
+        let home = [home];
+        assert_eq!(targets(&both, Link::Auto), [to(2), to(1)]);
+        assert_eq!(targets(&home, Link::Auto), [to(1)]);
+        assert_eq!(targets(&both, Link::Cable), [to(2)]);
+        assert_eq!(targets(&both, Link::Wifi), [to(1)]);
+        assert_eq!(targets(&home, Link::Cable), []);
+        assert_eq!(tethered(&home), []);
+        let at = SocketAddr::from(([10, 0, 2, 1], phonecam_core::PORT));
+        assert_eq!(tethered(&both), [at]);
 
         let at = |last, host| IpAddr::from([10, 0, last, host]);
         assert_eq!(cable(&both, at(2, 1)).unwrap().index, 2);

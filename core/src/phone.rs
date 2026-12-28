@@ -1,11 +1,11 @@
 //! The phone's end: answers a paired PC and sends it video.
 
-use crate::crypto::{self, Key, OVERHEAD, Replay, Session};
+use crate::crypto::{self, CABLE_KEY, Key, OVERHEAD, Replay, Session};
 use crate::now_us;
 use crate::packet::{MAX_MESSAGE, MAX_PARTS, Message, PART, Part};
 use std::collections::VecDeque;
 use std::io;
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -27,7 +27,8 @@ pub const CABLE: &str = "cable=1";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
-    Connected(SocketAddr),
+    /// Which of the keys the PC has. None is a PC on the cable that isn't paired yet.
+    Connected(SocketAddr, Option<usize>),
     Disconnected,
     /// The PC needs a keyframe.
     Keyframe,
@@ -38,6 +39,21 @@ pub enum Event {
 struct Peer {
     session: Session,
     address: SocketAddr,
+    key: Option<usize>,
+}
+
+/// The network over the USB cable: this phone's address there, and how many bits name the network.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cable(pub Ipv4Addr, pub u8);
+
+impl Cable {
+    fn has(self, other: IpAddr) -> bool {
+        let IpAddr::V4(other) = other else {
+            return false;
+        };
+        let apart = u32::from(self.0) ^ u32::from(other);
+        (1..=32).contains(&self.1) && apart >> (32 - self.1) == 0
+    }
 }
 
 struct Sent {
@@ -71,7 +87,13 @@ pub struct Phone {
 }
 
 impl Phone {
-    pub fn open(key: Key, address: impl std::net::ToSocketAddrs) -> io::Result<Self> {
+    /// Answers PCs that have one of `keys`. With `cable`, also an unpaired PC on that cable, but
+    /// it gets no video.
+    pub fn open(
+        keys: Vec<Key>,
+        address: impl std::net::ToSocketAddrs,
+        cable: Option<Cable>,
+    ) -> io::Result<Self> {
         let socket = UdpSocket::bind(address)?;
         socket.set_read_timeout(Some(Duration::from_millis(200)))?;
         // A stuck network must not hold up the encoder; the frame is given up instead.
@@ -87,7 +109,7 @@ impl Phone {
         let (tx, rx) = channel();
         let thread = {
             let shared = shared.clone();
-            std::thread::spawn(move || shared.receive(&key, &tx))
+            std::thread::spawn(move || shared.receive(&keys, cable, &tx))
         };
         Ok(Self {
             shared,
@@ -116,6 +138,9 @@ impl Phone {
         let Some(peer) = self.shared.peer.lock().unwrap().clone() else {
             return;
         };
+        if peer.key.is_none() {
+            return;
+        }
         if data.is_empty() || data.len() > PART * MAX_PARTS as usize {
             return;
         }
@@ -209,7 +234,7 @@ impl Shared {
         }
     }
 
-    fn receive(&self, key: &Key, events: &Sender<Event>) {
+    fn receive(&self, keys: &[Key], cable: Option<Cable>, events: &Sender<Event>) {
         let mut pending: VecDeque<(Arc<Peer>, Replay)> = VecDeque::new();
         let mut seen = Replay::default();
         let mut heard = 0;
@@ -227,12 +252,21 @@ impl Shared {
                 continue; // timeout, or an error left over from an earlier send
             };
             let packet = &packet[..n];
-            if let Some((session, reply)) = crypto::answer(key, packet) {
+            let meets = cable.is_some_and(|c| c.has(from.ip()));
+            let known = keys.iter().enumerate().map(|(i, k)| (Some(i), k));
+            let known = known.chain(meets.then_some((None, &CABLE_KEY)));
+            let hello = |(which, key)| Some((which, crypto::answer(key, packet)?));
+            if let Some((key, (session, reply))) = known.into_iter().find_map(hello) {
                 // Not used until its first valid packet, so a replayed hello changes nothing.
                 if self.socket.send_to(&reply, from).is_ok() {
                     pending.truncate(PENDING - 1);
                     let address = from;
-                    pending.push_front((Arc::new(Peer { session, address }), Replay::default()));
+                    let peer = Peer {
+                        session,
+                        address,
+                        key,
+                    };
+                    pending.push_front((Arc::new(peer), Replay::default()));
                 }
                 continue;
             }
@@ -253,7 +287,7 @@ impl Shared {
                     controls = None;
                     *self.history.lock().unwrap() = History::default();
                     *self.peer.lock().unwrap() = Some(peer.clone());
-                    let _ = events.send(Event::Connected(from));
+                    let _ = events.send(Event::Connected(from, peer.key));
                     peer
                 }
             };
@@ -307,4 +341,15 @@ impl Shared {
         }
         self.flush(peer);
     }
+}
+
+#[test]
+fn only_the_cable_counts_as_the_cable() {
+    let cable = Cable(Ipv4Addr::new(192, 168, 42, 129), 24);
+    assert!(cable.has([192, 168, 42, 7].into()));
+    assert!(!cable.has([192, 168, 43, 7].into()));
+    assert!(!cable.has([10, 0, 0, 2].into()));
+    assert!(!cable.has("::1".parse().unwrap()));
+    // A network without a size would take in everybody.
+    assert!(!Cable(cable.0, 0).has([10, 0, 0, 2].into()));
 }

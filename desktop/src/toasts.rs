@@ -21,6 +21,7 @@ const CORNER: u8 = 22;
 pub enum Act {
     RetryWebcam,
     BlockInternet,
+    UseCable,
     StopTest,
     Copy(String),
 }
@@ -58,8 +59,10 @@ impl Message {
 
     fn seconds(&self) -> f64 {
         match self.mark {
-            Some(Mark::Ok) | None if self.text.is_empty() => 4.0,
-            Some(Mark::Ok) | None => 7.0,
+            // A note that offers something waits for the answer.
+            Some(Mark::Note) if self.button.is_some() => f64::INFINITY,
+            Some(Mark::Ok | Mark::Note) | None if self.text.is_empty() => 4.0,
+            Some(Mark::Ok | Mark::Note) | None => 7.0,
             _ => f64::INFINITY,
         }
     }

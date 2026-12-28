@@ -5,7 +5,9 @@ use crate::Res;
 use crate::engine::{About, Engine, Lost, Speed, Status, TEST_SECONDS, Test, Webcam};
 use crate::icons;
 use crate::look::{self, Button, Kind, Lens, Mark, Parts};
-use crate::settings::{ASPECTS, MAX_CROP, Settings, View, pairing_text, replace_key, turn};
+use crate::net;
+use crate::phones::{self, pairing_text};
+use crate::settings::{ASPECTS, LINKS, Link, MAX_CROP, Settings, THEMES, View, turn};
 use crate::toasts::{Act, Message, Toasts};
 use crate::webcam::{MISSING, NEEDS_11};
 use egui::emath::GuiRounding as _;
@@ -33,7 +35,16 @@ pub enum Sheet {
     Image,
     Quality,
     Outputs,
+    Link,
     Settings,
+    Phones,
+}
+
+/// What the user is asked before it is done.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Ask {
+    ForgetAll,
+    Forget(phonecam_core::crypto::Key),
 }
 
 pub struct Panel {
@@ -43,10 +54,14 @@ pub struct Panel {
     /// The panel that is on its way out.
     last: Option<Sheet>,
     pub pairing: bool,
-    /// No phone was ever paired, so there is nothing to go back to.
+    /// Shows how to pair with a cable, instead of the code.
+    pub by_cable: bool,
+    /// No phone is paired, so there is nothing to go back to.
     first: bool,
     /// Asks once more before phones are forgotten.
-    pub sure: bool,
+    pub ask: Option<Ask>,
+    /// How the last phone was connected, to say when that changes.
+    last_by_cable: Option<bool>,
     /// As of the last drawing.
     seen: Status,
     /// The edges while one is being dragged.
@@ -55,12 +70,13 @@ pub struct Panel {
     wants_webcam: bool,
     /// What the user asked for: to allow the phone's internet, or to block it.
     wants_internet: Option<bool>,
-    code: qrcode::QrCode,
+    /// The code for the next phone, and the key in it.
+    code: (phonecam_core::crypto::Key, qrcode::QrCode),
 }
 
 impl Panel {
     pub fn new(engine: Arc<Engine>, first: bool, still: bool) -> Res<Self> {
-        let code = qr_code(&pairing_text(&engine.key()))?;
+        let code = new_code(&engine)?;
         let mut toasts = Toasts::default();
         toasts.still = still;
         Ok(Self {
@@ -69,8 +85,10 @@ impl Panel {
             open: None,
             last: None,
             pairing: first,
+            by_cable: false,
             first,
-            sure: false,
+            ask: None,
+            last_by_cable: None,
             seen: Status::default(),
             crop: None,
             wants_webcam: false,
@@ -93,12 +111,13 @@ impl Panel {
         let status = self.engine.status.lock().unwrap().clone();
         let before = self.engine.settings.lock().unwrap().clone();
         let mut s = before.clone();
-        if status.phone.is_some() && self.seen.phone.is_none() {
-            (self.pairing, self.first) = (false, false); // the code has done its work
-        }
         let now = ui.input(|i| i.time);
+        if status.who.is_some() && status.who != self.seen.who {
+            self.arrived(&status, now);
+        }
+        self.engine.wants_new.store(self.pairing, Relaxed);
         self.news(&status, now);
-        let live = pictures.cut.is_some() && !self.pairing;
+        let live = pictures.cut.is_some() && !self.pairing && !status.moving;
         // A panel closes when what it changes is gone.
         let usable = |sheet| match sheet {
             Sheet::Frame => live,
@@ -108,7 +127,7 @@ impl Panel {
         if self.open.is_some_and(|sheet| !usable(sheet)) {
             self.switch_to(None);
         }
-        if !self.sure
+        if self.ask.is_none()
             && !egui::Popup::is_any_open(ui.ctx())
             && ui.input(|i| i.key_pressed(Key::Escape))
         {
@@ -143,8 +162,8 @@ impl Panel {
         if let Some(act) = self.toasts.show(ui, over) {
             self.act(ui, act, &status, now);
         }
-        if self.sure {
-            self.question(ui, now);
+        if let Some(ask) = self.ask {
+            self.question(ui, ask, &status, now);
         }
 
         if s != before {
@@ -153,7 +172,11 @@ impl Panel {
             }
             // Only what was changed here: a delay test may have ended meanwhile.
             s.tested = self.engine.settings.lock().unwrap().tested.clone();
+            let link = (s.link != before.link).then_some(s.link);
             *self.engine.settings.lock().unwrap() = s;
+            if let Some(link) = link {
+                self.engine.use_link(link);
+            }
             ui.ctx().request_repaint(); // the panels show the old values
         }
         let whole = self.open == Some(Sheet::Frame);
@@ -168,6 +191,42 @@ impl Panel {
         self.last = self.open.filter(|_| !covered);
         self.open = sheet;
         self.crop = None;
+    }
+
+    /// A phone connected.
+    fn arrived(&mut self, status: &Status, now: f64) {
+        let fresh = new_code(&self.engine);
+        if let Ok(code) = fresh
+            && code.0 != self.code.0
+        {
+            self.code = code; // the old one is used up
+            let text = "It connects by itself from now on.";
+            let message = Message::new(Mark::Ok, "The phone is paired", text);
+            self.toasts.put("paired", message, now);
+            self.last_by_cable = None;
+        }
+        (self.pairing, self.first) = (false, false);
+        let cable = status.cable.is_some();
+        let message = match (self.last_by_cable, cable) {
+            (Some(false), true) => Some(Message::new(
+                Mark::Ok,
+                "Now on the cable",
+                match self.engine.settings.lock().unwrap().link {
+                    Link::Cable => "PhoneCam uses only the cable now.",
+                    _ => "If you unplug it, PhoneCam goes back to Wi-Fi.",
+                },
+            )),
+            (Some(true), false) => Some(Message::new(
+                Mark::Note,
+                "Back on Wi-Fi",
+                "The cable isn't used any more.",
+            )),
+            _ => None,
+        };
+        if let Some(message) = message {
+            self.toasts.put("way", message, now);
+        }
+        self.last_by_cable = Some(cable);
     }
 
     // Messages
@@ -186,6 +245,18 @@ impl Panel {
             match refused(&status.info.error) {
                 Some(message) => t.put("refused", message, now),
                 None => t.drop("refused", now),
+            }
+        }
+        // Plugged in while on Wi-Fi: the user may not know what the cable is good for.
+        let link = self.engine.settings.lock().unwrap().link;
+        let offer = |s: &Status| can_move(s) && link != Link::Wifi && !s.moving;
+        if offer(status) != offer(&seen) {
+            if offer(status) {
+                let text = "The cable is steadier than Wi-Fi. The picture stops for a few seconds.";
+                let message = Message::new(Mark::Note, "The phone is plugged in", text);
+                t.put("plugged", message.with("Use the cable", Act::UseCable), now);
+            } else {
+                t.drop("plugged", now);
             }
         }
         if status.webcam != seen.webcam {
@@ -273,6 +344,7 @@ impl Panel {
                 self.engine.retry_webcam.store(true, SeqCst);
             }
             Act::BlockInternet => self.internet(status, false, now),
+            Act::UseCable => self.engine.move_to_cable(true),
             Act::StopTest => self.engine.stop_test.store(true, SeqCst),
             Act::Copy(text) => {
                 ui.copy_text(text);
@@ -299,37 +371,70 @@ impl Panel {
     // The middle
 
     fn middle(&mut self, ui: &mut Ui, area: Rect, status: &Status, s: &mut Settings, p: Pictures) {
+        if let Some(name) = &status.meets {
+            return self.meet(ui, area, name, status.pairing);
+        }
         if self.pairing {
-            return self.code(ui, area);
+            return self.code(ui, area, status);
         }
         let still = self.toasts.still;
+        if status.moving {
+            let text = "The setting is open on the phone. Turn it on there, then go back to \
+                        PhoneCam.";
+            let title = "Turn on USB tethering";
+            if blank(ui, area, still, Lens::Search, title, text, "Stay on Wi-Fi") {
+                self.engine.move_to_cable(false);
+            }
+            return;
+        }
         let network = matches!(status.problem, Some((About::Network, _)));
         if status.phone.is_none() {
+            let mut button = "";
             let (lens, title, text) = if network {
                 let text = "PhoneCam tries again every second.";
                 (Lens::Error, "No picture", text)
             } else {
-                match status.lost {
-                    Lost::No => (
+                match (status.lost, s.link) {
+                    (Lost::No | Lost::Phone, Link::Cable) => {
+                        button = "Use Wi-Fi too";
+                        (
+                            Lens::Search,
+                            "Waiting for the cable",
+                            "You chose to use only the cable. Plug the phone in and turn on USB \
+                             tethering.",
+                        )
+                    }
+                    (Lost::No | Lost::Phone, Link::Wifi) => {
+                        button = "Use a cable too";
+                        (
+                            Lens::Search,
+                            "Looking for your phone",
+                            "You chose to use only Wi-Fi. Open PhoneCam on the phone, on the \
+                             same Wi-Fi.",
+                        )
+                    }
+                    (Lost::No, _) => (
                         Lens::Search,
                         "Looking for your phone",
                         "Open PhoneCam on it. Use the same Wi-Fi, or a cable with USB tethering \
                          on. It connects by itself.",
                     ),
-                    Lost::Phone => (
+                    (Lost::Phone, _) => (
                         Lens::Search,
                         "The phone disconnected",
                         "Looking for it again. Check that PhoneCam is open on it and that the \
                          cable or Wi-Fi is connected.",
                     ),
-                    Lost::Camera => (
+                    (Lost::Camera, _) => (
                         Lens::Caution,
                         "The phone's camera stopped",
                         "Another app on the phone may be using it. The phone shows what to do.",
                     ),
                 }
             };
-            blank(ui, area, still, lens, title, text, "");
+            if blank(ui, area, still, lens, title, text, button) {
+                s.link = Link::Auto;
+            }
         } else if !s.preview {
             let text = "OBS and the webcam still get the picture.";
             let title = "The preview is off";
@@ -489,40 +594,73 @@ impl Panel {
         }
     }
 
-    fn code(&mut self, ui: &mut Ui, area: Rect) {
+    /// The two ways to pair a phone.
+    fn code(&mut self, ui: &mut Ui, area: Rect, status: &Status) {
         let l = look::look(ui);
-        let size = vec2(612.0, 330.0);
-        let rect = Rect::from_center_size(area.center(), size).intersect(area);
-        let mut ui = ui.new_child(UiBuilder::new().max_rect(rect));
+        let now = if self.by_cable {
+            look::clock(ui, self.toasts.still)
+        } else {
+            0.0
+        };
+        let (mut ui, rect) = card(ui, area);
         ui.horizontal_centered(|ui| {
-            draw_code(ui, &self.code);
+            if self.by_cable {
+                lens_box(ui, Lens::Search, now);
+            } else {
+                draw_code(ui, &self.code.1);
+            }
             ui.add_space(36.0);
             ui.vertical(|ui| {
                 ui.set_width(300.0);
-                ui.add_space((rect.height() - 268.0).max(0.0) / 2.0);
-                look::text(ui, "Pair your phone", look::semi(28.0), l.text, 32.0);
-                ui.add_space(18.0);
-                let steps = [
-                    "Open PhoneCam on the phone.",
-                    "Tap Pair with a PC.",
-                    "Point it at this code.",
-                ];
+                ui.add_space((rect.height() - 320.0).max(0.0) / 2.0);
+                look::text(ui, "Connect your phone", look::semi(28.0), l.text, 32.0);
+                ui.add_space(14.0);
+                let ways = ["Scan a code", "Use a cable"];
+                if let Some(i) = look::choice(ui, &ways, self.by_cable as usize) {
+                    self.by_cable = i == 1;
+                    self.engine.declined.store(false, SeqCst);
+                }
+                ui.add_space(16.0);
+                let steps = match self.by_cable {
+                    false => [
+                        "Open PhoneCam on the phone.",
+                        "Tap Scan the code.",
+                        "Point it at this code.",
+                    ],
+                    true => [
+                        "Plug the phone into this PC.",
+                        "On the phone, open PhoneCam and tap Use a cable.",
+                        "Turn on USB tethering there.",
+                    ],
+                };
                 for (i, step) in steps.into_iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.set_height(20.0);
+                    let done = self.by_cable && i == 0 && status.plugged;
+                    ui.horizontal_top(|ui| {
                         let (rect, _) = ui.allocate_exact_size(vec2(18.0, 20.0), Sense::hover());
-                        let number = (i + 1).to_string();
-                        let (at, font) = (rect.left_center(), look::semi(15.0));
-                        ui.painter()
-                            .text(at, Align2::LEFT_CENTER, number, font, l.accent);
-                        look::text(ui, step, look::regular(15.0), l.text, 20.0);
+                        let p = ui.painter();
+                        if done {
+                            let at = rect.left_center() + vec2(5.0, 0.0);
+                            look::mark(p, at, 14.0, Mark::Ok, l.success.mark, l.field, 0.0);
+                        } else {
+                            let number = (i + 1).to_string();
+                            let (at, font) = (rect.left_center(), look::semi(15.0));
+                            p.text(at, Align2::LEFT_CENTER, number, font, l.accent);
+                        }
+                        let ink = if done { l.text2 } else { l.text };
+                        look::text(ui, step, look::regular(15.0), ink, 20.0);
                     });
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
                 }
                 ui.add_space(8.0);
                 look::fine(
                     ui,
-                    "Keep the code private. A device that has it can receive your phone's camera.",
+                    if self.by_cable {
+                        "No code needed: only this PC and your phone are on the cable. Some \
+                         cables can only charge. If nothing happens, try another one."
+                    } else {
+                        "Keep the code private. A device that has it can receive your phone's \
+                         camera."
+                    },
                 );
                 if !self.first {
                     ui.add_space(12.0);
@@ -530,6 +668,44 @@ impl Panel {
                         self.pairing = false;
                     }
                 }
+            });
+        });
+    }
+
+    /// An unpaired phone is on the cable: only the user can say that it belongs here.
+    fn meet(&mut self, ui: &mut Ui, area: Rect, name: &str, busy: bool) {
+        let l = look::look(ui);
+        let (mut ui, rect) = card(ui, area);
+        ui.horizontal_centered(|ui| {
+            lens_box(ui, Lens::Ready, 0.0);
+            ui.add_space(36.0);
+            ui.vertical(|ui| {
+                ui.set_width(300.0);
+                ui.add_space((rect.height() - 180.0).max(0.0) / 2.0);
+                let name = if name.is_empty() { "A phone" } else { name };
+                let title = format!("{name} is on the cable");
+                look::text(ui, &title, look::semi(28.0), l.text, 32.0);
+                ui.add_space(12.0);
+                let text = "Pair it with this PC? It can then connect over Wi-Fi too, without a \
+                            code.";
+                look::text(ui, text, look::regular(15.0), l.text2, 23.0);
+                ui.add_space(20.0);
+                ui.add_enabled_ui(!busy, |ui| {
+                    ui.horizontal(|ui| {
+                        let yes = if busy {
+                            "Pairing…"
+                        } else {
+                            "Pair this phone"
+                        };
+                        if look::button(ui, Kind::Main, yes).clicked() {
+                            self.engine.pair(true);
+                        }
+                        if look::button(ui, Kind::Bare, "Not now").clicked() {
+                            self.engine.pair(false);
+                            (self.pairing, self.by_cable) = (self.first, false);
+                        }
+                    });
+                });
             });
         });
     }
@@ -603,11 +779,16 @@ impl Panel {
             (Sheet::Quality, icons::QUALITY, "Quality"),
             (Sheet::Settings, icons::SETUP, "Settings"),
         ];
+        let narrow = deck.width() < 960.0;
+        let step = if narrow { 72.0 } else { 80.0 };
         let mut x = (deck.center().x - 158.0).max(read.right() + 8.0);
+        if narrow {
+            x = read.right() + 8.0;
+        }
         for (sheet, icon, name) in tools {
-            let rect = Rect::from_min_size(pos2(x, mid - 27.0), vec2(76.0, 54.0));
-            x += 80.0;
-            let open = self.open == Some(sheet);
+            let rect = Rect::from_min_size(pos2(x, mid - 27.0), vec2(step - 4.0, 54.0));
+            x += step;
+            let open = self.open == Some(sheet) || (self.open, sheet) == PHONES;
             let part = UiBuilder::new().id_salt(name).max_rect(rect);
             let mut part = ui.new_child(part);
             if !usable(sheet) {
@@ -632,6 +813,33 @@ impl Panel {
             pos2(deck.right() - 10.0 - 180.0, mid - 20.0),
             vec2(180.0, 40.0),
         );
+        // How the phone is connected. Only the icon where there is no room for the word.
+        let by = match (status.phone, status.cable) {
+            (None, _) => (icons::PHONE, "Not connected"),
+            (_, Some(_)) => (icons::CABLE, "Cable"),
+            _ => (icons::WIFI, "Wi-Fi"),
+        };
+        let font = look::regular(13.0);
+        let word = look::lay(ui, by.1, font, Color32::PLACEHOLDER, f32::INFINITY, 18.0);
+        let wide = if narrow { 40.0 } else { 52.0 + word.size().x };
+        let rect =
+            Rect::from_min_size(pos2(outs.left() - 2.0 - wide, mid - 20.0), vec2(wide, 40.0));
+        let open = self.open == Some(Sheet::Link);
+        let name = format!("Connection: {}", by.1);
+        let (r, rect, ink) = look::tool(ui, rect, &name, open, false);
+        if r.clicked() {
+            self.switch_to((!open).then_some(Sheet::Link));
+        }
+        let p = ui.painter();
+        look::icon(p, pos2(rect.left() + 20.0, mid), 18.0, by.0, ink);
+        if !narrow {
+            p.galley(
+                pos2(rect.left() + 38.0, mid - word.size().y / 2.0),
+                word,
+                ink,
+            );
+        }
+
         let open = self.open == Some(Sheet::Outputs);
         let marks = [obs_mark(status), webcam_mark(status)];
         let say = |m: Mark| match m {
@@ -711,7 +919,9 @@ impl Panel {
                         Sheet::Image => image(ui, status, s),
                         Sheet::Quality => quality(ui, status, s),
                         Sheet::Outputs => outputs(ui, status, s),
-                        Sheet::Settings => self.settings(ui, status, s),
+                        Sheet::Link => self.link(ui, status, s),
+                        Sheet::Settings => self.settings(ui, s),
+                        Sheet::Phones => self.phones(ui, status),
                     }
                 });
             });
@@ -813,7 +1023,7 @@ impl Panel {
         );
     }
 
-    fn settings(&mut self, ui: &mut Ui, status: &Status, s: &mut Settings) {
+    fn settings(&mut self, ui: &mut Ui, s: &mut Settings) {
         let l = look::look(ui);
         look::heading(ui, "Settings");
         look::switch(
@@ -823,6 +1033,148 @@ impl Panel {
             "OBS gets it either way.",
         );
         ui.add_space(16.0);
+        look::text(ui, "Theme", look::regular(14.0), l.text, 20.0);
+        ui.add_space(6.0);
+        let current = THEMES.iter().position(|t| t.0 == s.theme).unwrap_or(0);
+        if let Some(i) = look::choice(ui, &THEMES.map(|t| t.2), current) {
+            s.theme = THEMES[i].0;
+        }
+        look::rule(ui);
+        let button = Button {
+            text: "Paired phones…",
+            kind: Kind::Plain,
+            icon: Some(icons::PHONE),
+            width: ui.available_width(),
+        };
+        if ui.add(button).clicked() {
+            self.switch_to(Some(Sheet::Phones));
+        }
+    }
+
+    fn phones(&mut self, ui: &mut Ui, status: &Status) {
+        let l = look::look(ui);
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
+        let back = Rect::from_min_size(rect.min - vec2(8.0, 0.0), Vec2::splat(32.0));
+        if look::small(ui, back, icons::BACK, "Back to Settings") {
+            self.switch_to(Some(Sheet::Settings));
+        }
+        let at = pos2(back.right() + 8.0, rect.center().y);
+        let font = look::semi(19.0);
+        ui.painter()
+            .text(at, Align2::LEFT_CENTER, "Paired phones", font, l.text);
+        ui.add_space(8.0);
+        let mut list = self.engine.phones.lock().unwrap().list.clone();
+        list.sort_by_key(|p| status.who != Some(p.key)); // the one in use is first
+        if list.is_empty() {
+            look::fine(ui, "No phone is paired yet.");
+        }
+        let now = phones::now();
+        for (i, phone) in list.iter().enumerate() {
+            let on = status.who == Some(phone.key);
+            let by = if phone.cable { "cable" } else { "Wi-Fi" };
+            let words = match phone.last {
+                _ if on && status.cable.is_some() => "Connected now, over the cable".into(),
+                _ if on => "Connected now, over Wi-Fi".into(),
+                0 => "Not used since the update".into(),
+                last => format!("{}, {by}", phones::day(last, now)),
+            };
+            let name = called(&phone.name);
+            let rect = look::row(ui, icons::PHONE, name, &words, on, 38.0);
+            let cross = pos2(rect.right() - 16.0, rect.center().y);
+            let cross = Rect::from_center_size(cross, Vec2::splat(32.0));
+            let remove =
+                |ui: &mut Ui| look::small(ui, cross, icons::CLOSE, &format!("Remove {name}"));
+            if ui.push_id(i, remove).inner {
+                self.ask = Some(Ask::Forget(phone.key));
+            }
+            if i + 1 < list.len() {
+                let line = Stroke::new(1.0, l.line);
+                ui.painter().hline(rect.x_range(), rect.bottom(), line);
+            }
+        }
+        ui.add_space(12.0);
+        let width = ui.available_width();
+        let pair = Button {
+            text: "Pair a phone…",
+            kind: Kind::Main,
+            icon: Some(icons::SCAN),
+            width,
+        };
+        if ui.add(pair).clicked() {
+            (self.pairing, self.by_cable) = (true, false);
+            self.engine.declined.store(false, SeqCst);
+            self.switch_to(None);
+        }
+        if !list.is_empty() {
+            ui.add_space(8.0);
+            let forget = Button {
+                text: "Forget all…",
+                kind: Kind::Bare,
+                icon: None,
+                width,
+            };
+            if ui.add(forget).clicked() {
+                self.ask = Some(Ask::ForgetAll);
+            }
+        }
+    }
+
+    fn link(&mut self, ui: &mut Ui, status: &Status, s: &mut Settings) {
+        let l = look::look(ui);
+        look::heading(ui, "Connection");
+        let current = LINKS.iter().position(|k| k.0 == s.link).unwrap_or(0);
+        if let Some(i) = look::choice(ui, &LINKS.map(|k| k.2), current) {
+            s.link = LINKS[i].0;
+        }
+        ui.add_space(8.0);
+        look::fine(
+            ui,
+            match s.link {
+                Link::Auto => "Uses the cable when it can, otherwise Wi-Fi.",
+                Link::Cable => "Uses only the cable, and waits if it isn't there.",
+                Link::Wifi => "Uses only Wi-Fi, also when a cable is plugged in.",
+            },
+        );
+        ui.add_space(4.0);
+        let here = status.phone.is_some();
+        let (cable, wifi) = (status.cable.is_some(), here && status.cable.is_none());
+        let words = match s.link {
+            _ if cable => "In use",
+            Link::Wifi => "Not used",
+            _ if status.info.plugged => "Plugged in. USB tethering is off.",
+            _ if wifi => "Not plugged in",
+            _ => "Looking for the phone",
+        };
+        let rect = look::row(ui, icons::CABLE, "Cable", words, cable, 0.0);
+        let line = Stroke::new(1.0, l.line);
+        ui.painter().hline(rect.x_range(), rect.bottom(), line);
+        let words = match s.link {
+            _ if wifi => "In use",
+            Link::Cable => "Not used",
+            _ if cable => "Takes over if you unplug the cable",
+            _ => "Looking for the phone",
+        };
+        look::row(ui, icons::WIFI, "Wi-Fi", words, wifi, 0.0);
+        if can_move(status) && !status.moving {
+            ui.add_space(8.0);
+            let button = Button {
+                text: "Use the cable",
+                kind: Kind::Main,
+                icon: Some(icons::CABLE),
+                width: ui.available_width(),
+            };
+            if ui.add(button).clicked() {
+                // With only Wi-Fi allowed, the cable may work already. Then allowing it is enough.
+                let works = s.link == Link::Wifi && !net::tethered(&net::networks()).is_empty();
+                if s.link == Link::Wifi {
+                    s.link = Link::Auto;
+                }
+                if !works {
+                    self.engine.move_to_cable(true);
+                }
+            }
+        }
+        look::rule(ui);
         if let Some(cable) = status.cable {
             let mut blocked = !cable.internet;
             ui.add_enabled_ui(!status.asking, |ui| {
@@ -875,19 +1227,19 @@ impl Panel {
                 look::text(ui, text, look::semi(13.0), l.error.text, 19.0);
             });
         }
-        look::rule(ui);
-        let pair = (Some(icons::SCAN), Kind::Plain, "Pair a phone…");
-        let forget = (None, Kind::Bare, "Forget phones…");
-        let [pair, forget] = look::pair(ui, pair, forget);
-        if pair {
-            self.pairing = true;
-            self.switch_to(None);
-        }
-        self.sure |= forget;
     }
 
-    fn question(&mut self, ui: &mut Ui, now: f64) {
+    fn question(&mut self, ui: &mut Ui, ask: Ask, status: &Status, now: f64) {
         let l = look::look(ui);
+        let name = match ask {
+            Ask::ForgetAll => String::new(),
+            Ask::Forget(key) => {
+                let phones = self.engine.phones.lock().unwrap();
+                let phone = phones.list.iter().find(|p| p.key == key);
+                called(phone.map_or("", |p| &p.name)).into()
+            }
+        };
+        let all = ask == Ask::ForgetAll;
         let fresh = ui.id().with("asked");
         let frame = egui::Frame::new()
             .fill(l.raised)
@@ -899,53 +1251,93 @@ impl Panel {
             .frame(frame)
             .show(ui.ctx(), |ui| {
                 ui.set_width(352.0);
-                let title = "Forget all paired phones?";
-                look::text(ui, title, look::semi(19.0), l.text, 25.0);
+                let title = match all {
+                    true => "Forget all paired phones?".into(),
+                    false => format!("Remove {name}?"),
+                };
+                look::text(ui, &title, look::semi(19.0), l.text, 25.0);
                 ui.add_space(8.0);
-                let text = "Each one has to scan a new code before it can connect again.";
+                let text = match all {
+                    true => "Each one has to be paired again before it can connect.",
+                    false => {
+                        "It can't connect to this PC until you pair it again. Your other phones \
+                         stay."
+                    }
+                };
                 look::text(ui, text, look::regular(14.0), l.text2, 20.0);
                 ui.add_space(22.0);
                 let end = egui::Layout::right_to_left(egui::Align::Center);
                 ui.allocate_ui_with_layout(vec2(352.0, 36.0), end, |ui| {
-                    let keep = look::button(ui, Kind::Main, "Keep them");
+                    let keep =
+                        look::button(ui, Kind::Main, if all { "Keep them" } else { "Keep it" });
                     // The safe answer has the focus.
                     if !ui.data(|d| d.get_temp(fresh).unwrap_or(false)) {
                         ui.data_mut(|d| d.insert_temp(fresh, true));
                         keep.request_focus();
                     }
-                    let forget = look::button(ui, Kind::Risk, "Forget them");
+                    let forget = look::button(
+                        ui,
+                        Kind::Risk,
+                        if all { "Forget them" } else { "Remove it" },
+                    );
                     (keep.clicked(), forget.clicked())
                 })
                 .inner
             });
         let (keep, forget) = modal.inner;
         if forget {
-            self.forget(now);
+            self.forget(ask, &name, status, now);
         }
         if keep || forget || modal.should_close() {
-            self.sure = false;
+            self.ask = None;
             ui.data_mut(|d| d.remove::<bool>(fresh));
         }
     }
 
-    fn forget(&mut self, now: f64) {
-        let done = replace_key().and_then(|key| {
-            self.code = qr_code(&pairing_text(&key))?;
-            self.engine.use_key(key);
+    fn forget(&mut self, ask: Ask, name: &str, status: &Status, now: f64) {
+        let which = match ask {
+            Ask::ForgetAll => None,
+            Ask::Forget(key) => Some(key),
+        };
+        let done = self.engine.forget(which).and_then(|()| {
+            self.code = new_code(&self.engine)?;
             Ok(())
         });
-        match done {
+        let message = match done {
             Ok(()) => {
-                (self.pairing, self.first) = (true, true);
-                self.switch_to(None);
-                let message = Message::new(Mark::Ok, "All phones are forgotten", "");
-                self.toasts.put("forgotten", message, now);
+                if which.is_none() || which == status.who {
+                    self.last_by_cable = None;
+                }
+                if self.engine.phones.lock().unwrap().list.is_empty() {
+                    (self.pairing, self.first) = (true, true);
+                    self.switch_to(None);
+                }
+                let title = match which {
+                    None => "All phones are forgotten".into(),
+                    Some(_) => format!("{name} is removed"),
+                };
+                Message::new(Mark::Ok, title, "")
             }
-            Err(e) => {
-                let message = problem(About::Code, &e.to_string());
-                self.toasts.put("forgotten", message, now);
-            }
-        }
+            Err(e) => problem(About::Code, &e.to_string()),
+        };
+        self.toasts.put("forgotten", message, now);
+    }
+}
+
+/// Part of Settings, so its button in the deck stays lit.
+const PHONES: (Option<Sheet>, Sheet) = (Some(Sheet::Phones), Sheet::Settings);
+
+/// The phone says that it hangs on a cable, but the video comes over Wi-Fi.
+fn can_move(status: &Status) -> bool {
+    status.phone.is_some() && status.cable.is_none() && status.info.plugged
+}
+
+/// What to call a phone that hasn't said its name yet.
+fn called(name: &str) -> &str {
+    if name.is_empty() {
+        "Phone paired before"
+    } else {
+        name
     }
 }
 
@@ -976,8 +1368,8 @@ fn problem(about: About, details: &str) -> Message {
         ),
         Code => (
             Mark::Caution,
-            "A new code couldn't be made",
-            "The old one still works.",
+            "The phones weren't removed",
+            "They can still connect. Check that the disk isn't full.",
         ),
         Internet => (
             Mark::Caution,
@@ -1292,8 +1684,28 @@ fn outputs(ui: &mut Ui, status: &Status, s: &mut Settings) {
 
 // The pairing code
 
-fn qr_code(text: &str) -> Res<qrcode::QrCode> {
-    Ok(qrcode::QrCode::new(text).map_err(|e| e.to_string())?)
+/// The code for the next phone to be paired.
+fn new_code(engine: &Engine) -> Res<(phonecam_core::crypto::Key, qrcode::QrCode)> {
+    let key = engine.phones.lock().unwrap().next;
+    let code = qrcode::QrCode::new(pairing_text(&key)).map_err(|e| e.to_string())?;
+    Ok((key, code))
+}
+
+/// The place for a picture and some words next to it.
+fn card(ui: &mut Ui, area: Rect) -> (Ui, Rect) {
+    let size = vec2(612.0, 390.0);
+    let rect = Rect::from_center_size(area.center(), size).intersect(area);
+    (ui.new_child(UiBuilder::new().max_rect(rect)), rect)
+}
+
+/// The lens, as big as the code.
+fn lens_box(ui: &mut Ui, lens: Lens, now: f64) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(276.0), Sense::hover());
+    let l = look::look(ui);
+    ui.painter().rect_filled(rect, look::PANEL, l.surface);
+    let inner = Rect::from_center_size(rect.center(), Vec2::splat(200.0));
+    let mut ui = ui.new_child(UiBuilder::new().max_rect(inner));
+    look::lens(&mut ui, lens, now);
 }
 
 fn draw_code(ui: &mut Ui, code: &qrcode::QrCode) {

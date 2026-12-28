@@ -4,7 +4,8 @@ use crate::Res;
 use crate::engine::{About, Engine, News, Running};
 use crate::gpu::create_device;
 use crate::look;
-use crate::settings::{Settings, load_key};
+use crate::phones::Phones;
+use crate::settings::Settings;
 use crate::share::{NAME, Share, TEXTURES};
 use crate::view::{Panel, Pictures};
 use crate::webcam::shared_view;
@@ -43,11 +44,12 @@ impl From<accesskit_winit::Event> for Message {
 /// Shows the window and runs everything until it is closed.
 pub fn run() -> Res<()> {
     let events = EventLoop::<Message>::with_user_event().build()?;
-    let (key, new) = load_key()?;
+    let phones = Phones::load()?;
+    let new = phones.list.is_empty();
     let settings = Settings::load();
     let proxy = events.create_proxy();
     let tell = proxy.clone();
-    let running = Engine::start(Share::open(NAME)?, settings.clone(), key, move |news| {
+    let running = Engine::start(Share::open(NAME)?, settings.clone(), phones, move |news| {
         let _ = tell.send_event(Message::News(news)); // fails only while closing
     })?;
     let mut app = App {
@@ -130,13 +132,17 @@ impl App {
             return Ok(());
         }
         let engine = self.panel.engine.clone();
-        let preview = engine.settings.lock().unwrap().preview;
+        let (preview, theme) = {
+            let s = engine.settings.lock().unwrap();
+            (s.preview, s.theme)
+        };
         let pictures = Pictures {
             cut: shown.screen.picture(0, &engine.share, preview),
             whole: shown.screen.picture(1, &engine.whole, preview),
         };
         let input = shown.winit.take_egui_input(&shown.window);
         let ctx = shown.winit.egui_ctx().clone();
+        ctx.set_theme(theme);
         let output = ctx.run_ui(input, |ui| self.panel.show(ui, pictures));
         let (shapes, platform, views) = egui_directx11::split_output(output);
         shown.winit.handle_platform_output(&shown.window, platform);

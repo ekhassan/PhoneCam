@@ -11,8 +11,9 @@ description: Set up PhoneCam, use a cable, choose the camera settings, get the d
 1. Run `PhoneCam-setup.exe` on the PC. Windows may warn, because it isn't signed yet: press **More
    info**, then **Run anyway**. It installs the app, the OBS plugin and, on Windows 11, the webcam.
    Restart OBS if it was open.
-2. Install and open PhoneCam on the phone. Tap **Pair with a PC** and point it at the code in the PC
-   app. The first start also measures which camera mode is fastest, for less than a minute.
+2. Install and open PhoneCam on the phone. Tap **Scan the code** and point it at the code in the PC
+   app, or [pair with a cable](#pair-with-a-cable). The first start also measures which camera mode is
+   fastest, for less than a minute.
 3. In OBS, add a **PhoneCam Live** source.
 
 Keep the phone app open while you use it. The phone and the PC must be on the same network. Video is
@@ -30,14 +31,43 @@ Settings > Bluetooth & devices > Cameras > PhoneCam > Advanced camera options > 
 
 ## Use a cable
 
-Turn on USB tethering on the phone. PhoneCam then uses the cable even if Wi-Fi works too, and moves
-over by itself if you plug it in later. The video goes straight from the phone to the PC and never
-uses the internet. PhoneCam makes no internet connections at all.
+The cable works through USB tethering, which Android lets only you turn on. PhoneCam opens the right
+screen for you.
+
+### Pair with a cable
+
+1. Plug the phone into the PC. Some cables can only charge; if nothing happens, try another one.
+2. In the phone app, tap **Use a cable**, then **Open the setting**. Turn on USB tethering and go back
+   to PhoneCam.
+3. The PC app shows the phone's name. Press **Pair this phone**. It then connects over Wi-Fi too,
+   without a code.
+
+### Move from Wi-Fi to the cable
+
+Plug the phone in. The PC app offers **Use the cable**, and the phone opens its tethering screen. Turn
+it on there, then go back to PhoneCam. The picture stops for those seconds, because Android stops the
+camera while its settings are open.
+
+Press **Wi-Fi** or **Cable** at the bottom of the PC app to choose the connection. **Automatic** uses
+the cable when it can, otherwise Wi-Fi.
+
+### Block the phone's internet
+
+The video goes straight from the phone to the PC and never uses the internet. PhoneCam makes no
+internet connections at all.
 
 Windows, however, sees a tethered phone as a way to the internet. PhoneCam offers to **block** that:
 Windows then can't send anything through the phone's mobile data. It asks for permission once per
 phone and stays in force, also without PhoneCam, until you switch off **Block the phone's internet**
-in Settings. Do that before uninstalling if you use the phone's internet on this PC.
+in the same Connection panel. Do that before uninstalling if you use the phone's internet on this PC.
+
+## Paired devices
+
+**Settings > Paired phones** in the PC app and **Settings > Paired PCs** in the phone app list the
+devices you paired, when each was last used, and whether that was over the cable or Wi-Fi. Press the
+cross to remove one. It can't connect again until you pair it again, and the others stay.
+
+Phones that you paired before this list existed share one entry. Removing it removes them all.
 
 ## Camera settings
 

@@ -1,0 +1,4 @@
+<resources>
+    <color name="start">#3F5D94</color>
+    <bool name="start_is_light">false</bool>
+</resources>

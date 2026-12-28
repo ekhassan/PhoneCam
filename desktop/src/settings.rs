@@ -2,7 +2,7 @@
 //! android/.../Controls.kt reads and writes the phone's side of them.
 
 use crate::Res;
-use phonecam_core::crypto::{Key, new_key};
+use egui::ThemePreference as Theme;
 use std::path::PathBuf;
 
 /// How the picture is turned before anyone sees it.
@@ -18,6 +18,29 @@ pub struct View {
 }
 
 pub const MAX_CROP: u8 = 45;
+
+/// The themes, as settings.txt and as the window name them.
+pub const THEMES: [(Theme, &str, &str); 3] = [
+    (Theme::System, "system", "System"),
+    (Theme::Light, "light", "Light"),
+    (Theme::Dark, "dark", "Dark"),
+];
+
+/// Which way to the phone may be used.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Link {
+    /// The cable if there is one, else Wi-Fi.
+    #[default]
+    Auto,
+    Cable,
+    Wifi,
+}
+
+pub const LINKS: [(Link, &str, &str); 3] = [
+    (Link::Auto, "auto", "Automatic"),
+    (Link::Cable, "cable", "Cable"),
+    (Link::Wifi, "wifi", "Wi-Fi"),
+];
 
 /// The shapes offered, and what each is good for.
 pub const ASPECTS: [((u8, u8), &str); 6] = [
@@ -111,8 +134,11 @@ pub struct Settings {
     pub view: View,
     /// Where to look for the phone if the network blocks the search; empty to search.
     pub address: String,
+    pub link: Link,
     pub preview: bool,
     pub webcam: bool,
+    /// Light, dark, or the same as Windows.
+    pub theme: Theme,
     /// The last filmed delay test: 95th percentile in ms, and the phone and mode it was for.
     pub tested: Option<(f64, String)>,
 }
@@ -131,8 +157,10 @@ impl Default for Settings {
             lock_exposure: false,
             view: View::default(),
             address: String::new(),
+            link: Link::Auto,
             preview: true,
             webcam: false,
+            theme: Theme::System,
             tested: None,
         }
     }
@@ -223,13 +251,18 @@ impl Settings {
         kept.forget_moment();
         let mut text = format!(
             "{}\nturns={}\nmirror={}\ncrop={left},{right},{top},{bottom}\naddress={}\n\
-             preview={}\nwebcam={}",
+             link={}\npreview={}\nwebcam={}\ntheme={}",
             kept.for_phone(),
             self.view.turns,
             self.view.mirror as u8,
             self.address,
+            LINKS.iter().find(|l| l.0 == self.link).map_or("", |l| l.1),
             self.preview as u8,
             self.webcam as u8,
+            THEMES
+                .iter()
+                .find(|t| t.0 == self.theme)
+                .map_or("", |t| t.1),
         );
         if let Some((across, down)) = self.view.aspect {
             text += &format!("\naspect={across}:{down}");
@@ -263,8 +296,16 @@ impl Settings {
                     s.view.aspect = aspect(value);
                 }
                 "address" => s.address = value.into(),
+                "link" => {
+                    let known = LINKS.iter().find(|l| l.1 == value);
+                    s.link = known.map_or(s.link, |l| l.0);
+                }
                 "preview" => s.preview = on,
                 "webcam" => s.webcam = on,
+                "theme" => {
+                    let known = THEMES.iter().find(|t| t.1 == value);
+                    s.theme = known.map_or(s.theme, |t| t.0);
+                }
                 "tested" => {
                     s.tested = value
                         .split_once(',')
@@ -315,6 +356,10 @@ pub struct CameraInfo {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PhoneInfo {
     pub name: String,
+    /// Empty for versions of its app before 0.6.
+    pub id: String,
+    /// It hangs on a USB cable, perhaps without tethering.
+    pub plugged: bool,
     pub hevc: bool,
     pub cameras: Vec<CameraInfo>,
     /// The mode in use, empty while the camera is off.
@@ -328,6 +373,8 @@ impl PhoneInfo {
         for (name, value) in lines(text) {
             match name {
                 "phone" => info.name = value.into(),
+                "id" => info.id = value.into(),
+                "plugged" => info.plugged = value == "1",
                 "hevc" => info.hevc = value == "1",
                 "camera" => info.cameras.extend(CameraInfo::parse(value)),
                 "now" => info.now = value.into(),
@@ -366,57 +413,13 @@ impl CameraInfo {
     }
 }
 
-fn folder() -> Res<PathBuf> {
+pub fn folder() -> Res<PathBuf> {
     Ok(PathBuf::from(std::env::var("LOCALAPPDATA")?).join("PhoneCam"))
-}
-
-/// The pairing key, kept in the user's own profile. True if it was just made.
-pub fn load_key() -> Res<(Key, bool)> {
-    let text = std::fs::read_to_string(folder()?.join("key.txt")).unwrap_or_default();
-    match from_hex(text.trim()) {
-        Some(key) => Ok((key, false)),
-        None => Ok((replace_key()?, true)),
-    }
-}
-
-/// Makes a new key, so phones paired with the old one can't connect any more.
-pub fn replace_key() -> Res<Key> {
-    let (key, folder) = (new_key(), folder()?);
-    std::fs::create_dir_all(&folder)?;
-    std::fs::write(folder.join("key.txt"), to_hex(&key))?;
-    Ok(key)
-}
-
-/// What the pairing picture says.
-pub fn pairing_text(key: &Key) -> String {
-    format!("PHONECAM1:{}", to_hex(key))
-}
-
-fn to_hex(key: &Key) -> String {
-    key.iter().map(|b| format!("{b:02X}")).collect()
-}
-
-fn from_hex(text: &str) -> Option<Key> {
-    let digits: Option<Vec<u8>> = text.chars().map(|c| Some(c.to_digit(16)? as u8)).collect();
-    let (pairs, []) = digits.as_ref()?.as_chunks::<2>() else {
-        return None;
-    };
-    let bytes: Vec<u8> = pairs.iter().map(|[a, b]| a << 4 | b).collect();
-    bytes.try_into().ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn keys_survive_as_text() {
-        let key = new_key();
-        assert_eq!(from_hex(&to_hex(&key)), Some(key));
-        assert_eq!(from_hex(&"0".repeat(63)), None);
-        assert_eq!(from_hex(&"0".repeat(66)), None);
-        assert_eq!(from_hex(&"g".repeat(64)), None);
-    }
 
     #[test]
     fn settings_survive_as_text() {
@@ -435,19 +438,23 @@ mod tests {
                 aspect: Some((4, 5)),
             },
             address: "10.0.0.2".into(),
+            link: Link::Cable,
             preview: false,
             webcam: true,
+            theme: Theme::Light,
             tested: Some((58.5, "X, 720p".into())),
             ..Default::default()
         };
         let back = Settings::from_text(&s.to_text());
         s.torch = false;
         assert_eq!(back, s);
-        let odd =
-            Settings::from_text("zoom=NaN\nmbps=999\ncrop=99,x\nturns=9\naspect=1:0\nnonsense");
+        let odd = Settings::from_text(
+            "zoom=NaN\nmbps=999\ncrop=99,x\nturns=9\naspect=1:0\ntheme=x\nnonsense",
+        );
         assert_eq!((odd.zoom, odd.mbps, odd.view.turns), (1.0, 50, 1));
         assert_eq!(odd.view.crop, [45, 0, 0, 0]);
         assert_eq!(odd.view.aspect, None);
+        assert_eq!(odd.theme, Theme::System);
     }
 
     #[test]

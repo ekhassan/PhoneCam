@@ -50,6 +50,43 @@ class LatencyTuner(
 ) {
   private class Stopped : Exception()
 
+  private val crashed = CrashedModes(context)
+
+  /** The back camera, opened again after a mode crashed it. */
+  private inner class Bench(private val onLost: (String) -> Unit) : AutoCloseable {
+    val id = backCamera(context.cameraManager)
+    private var camera: Camera? = null
+    @Volatile private var lost: String? = null
+
+    fun measure(mode: Mode, seconds: Double): Measured {
+      if (crashed.has(id, mode)) error("crashes this camera")
+      if (lost != null) {
+        close()
+        pause(CrashedModes.RESTART_MS)
+      }
+      val opened = camera ?: open().also { camera = it }
+      try {
+        return measure(opened, mode, seconds)
+      } catch (e: Exception) {
+        lost?.let { crashed.blame(id, mode, it, worked = false) }
+        throw e
+      }
+    }
+
+    private fun open(): Camera {
+      lost = null
+      return Camera(context, id) {
+        lost = it
+        onLost(it)
+      }
+    }
+
+    override fun close() {
+      camera?.close()
+      camera = null
+    }
+  }
+
   /** The long test. Returns the fastest mode's result, or null if it was stopped or no mode worked. */
   fun run(): Measured? {
     var fastest: Measured? = null
@@ -59,9 +96,9 @@ class LatencyTuner(
       report.appendLine(text)
     }
     try {
-      Camera(context, backCamera(context.cameraManager)) { line("Camera lost: $it") }.use { camera ->
-        val chars = camera.chars
-        line("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, camera ${camera.id}")
+      Bench { line("Camera lost: $it") }.use { bench ->
+        val chars = context.cameraManager.getCameraCharacteristics(bench.id)
+        line("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, camera ${bench.id}")
         line(
           "level ${chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)}, " +
             "pipeline depth ${chars.get(CameraCharacteristics.REQUEST_PIPELINE_MAX_DEPTH)}, " +
@@ -70,12 +107,12 @@ class LatencyTuner(
         )
         line("median / 95th percentile / worst, ms")
         val results = mutableListOf<Measured>()
-        val modes = modes(chars)
+        val modes = modes(context, bench.id)
         var test = 0
         fun measure(mode: Mode, seconds: Double): Measured? {
           onTest(++test, modes.size + BEST + 1, mode)
           return try {
-            measure(camera, mode, seconds).also {
+            bench.measure(mode, seconds).also {
               line("$mode: encoded ${it.encoded}, camera ${it.camera}, %.0f fps, exposure %.1f".format(it.fps, it.exposureMs))
             }
           } catch (e: Stopped) {
@@ -112,13 +149,13 @@ class LatencyTuner(
 
   /** Only the short pass, for the first start: about 3 seconds per mode. */
   fun quick(): Mode? =
-    Camera(context, backCamera(context.cameraManager)) { Log.w(TAG, "camera lost: $it") }.use { camera ->
-      val modes = modes(camera.chars)
+    Bench { Log.w(TAG, "camera lost: $it") }.use { bench ->
+      val modes = modes(context, bench.id)
       modes
         .mapIndexedNotNull { i, mode ->
           if (stop()) return@mapIndexedNotNull null
           onTest(i + 1, modes.size, mode)
-          runCatching { measure(camera, mode, 2.0) }.getOrNull()
+          runCatching { bench.measure(mode, 2.0) }.getOrNull()
         }
         .onEach { Log.i(TAG, "${it.mode}: encoded ${it.encoded}") }
         .minByOrNull { it.encoded.p95 }
@@ -174,8 +211,10 @@ class LatencyTuner(
     private const val BEST = 3
     private val SIZES = listOf(Size(1280, 720), Size(1920, 1080))
 
-    /** Every mode worth trying, 720p first. */
-    fun modes(chars: CameraCharacteristics): List<Mode> {
+    /** Every mode worth trying on the camera [id], 720p first. */
+    fun modes(context: Context, id: String): List<Mode> {
+      val chars = context.cameraManager.getCameraCharacteristics(id)
+      val crashed = CrashedModes(context)
       val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return emptyList()
       val ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
       val available = map.getOutputSizes(MediaCodec::class.java).orEmpty()
@@ -201,12 +240,16 @@ class LatencyTuner(
           }
         }
         if (size in map.highSpeedVideoSizes.orEmpty()) {
-          map.getHighSpeedVideoFpsRangesFor(size)
-            .filter { it.lower == it.upper && it.upper in 60..240 }
-            .forEach { out += Mode(size, it.upper, highSpeed = true) }
+          val rates = map.getHighSpeedVideoFpsRangesFor(size).filter { it.lower == it.upper && it.upper in 60..240 }.map { it.upper }.sorted()
+          // Some phones have no plain 60, but 120 with every second frame skipped is as good.
+          val double = rates.firstOrNull { it % 60 == 0 }
+          if (double != null && out.none { it.size == size && it.fps == 60 }) {
+            out += Mode(size, 60, highSpeed = true, sensorFps = double)
+          }
+          rates.filter { it > 60 }.forEach { out += Mode(size, it, highSpeed = true) }
         }
       }
-      return out
+      return out.filterNot { crashed.has(id, it) }
     }
   }
 }

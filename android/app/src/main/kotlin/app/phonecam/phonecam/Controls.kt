@@ -7,6 +7,7 @@ import android.hardware.camera2.CameraMetadata
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
+import android.provider.Settings
 import android.util.Size
 
 /**
@@ -47,7 +48,7 @@ data class Controls(
 }
 
 /** The fastest mode [LatencyTuner] found, kept between runs. */
-class FastestMode(context: Context) {
+class FastestMode(private val context: Context) {
   private val prefs = context.getSharedPreferences("fastest", Context.MODE_PRIVATE)
 
   val known
@@ -62,33 +63,63 @@ class FastestMode(context: Context) {
       .putInt("template", mode.template)
       .putLong("useCase", mode.useCase ?: -1)
       .putBoolean("highSpeed", mode.highSpeed)
+      .putInt("sensorFps", mode.sensorFps)
       .apply()
 
   private fun load(): Mode? {
     if (!known) return null
+    val fps = prefs.getInt("fps", 0)
     return Mode(
       Size(prefs.getInt("width", 0), prefs.getInt("height", 0)),
-      prefs.getInt("fps", 0),
+      fps,
       prefs.getBoolean("highSpeed", false),
       prefs.getInt("template", CameraDevice.TEMPLATE_PREVIEW),
       prefs.getLong("useCase", -1).takeIf { it >= 0 },
+      sensorFps = prefs.getInt("sensorFps", fps),
     )
   }
 
-  /** The mode to use for [wanted] on this camera. */
-  fun pick(chars: CameraCharacteristics, wanted: Controls): Mode {
-    val offered = LatencyTuner.modes(chars)
+  /** The mode to use for [wanted] on the camera [id]. */
+  fun pick(id: String, wanted: Controls): Mode {
+    val offered = LatencyTuner.modes(context, id)
     val tuned = load()
-    val fitting = offered.filter { it.label == wanted.size }
-    val mode =
-      if (fitting.isEmpty()) {
-        tuned?.takeIf { it in offered } ?: offered.filter { it.size.height == 720 && !it.highSpeed }.maxByOrNull { it.fps }
-      } else {
-        // The same size can run in several ways; prefer the way that was fastest.
-        fitting.firstOrNull { it.template == tuned?.template && it.useCase == tuned.useCase }
+    val fitting =
+      offered.filter { it.label == wanted.size }.ifEmpty {
+        // Only the back camera was measured. For the others, more frames are the best guess.
+        if (tuned in offered && id == backCamera(context.cameraManager)) listOfNotNull(tuned)
+        else {
+          val usual = offered.filter { it.size.height == 720 && it.fps <= 60 }
+          usual.filter { it.fps == usual.maxOf(Mode::fps) }
+        }
       }
+    // The same size can run in several ways; prefer the way that was fastest.
+    val mode = fitting.firstOrNull { it.template == tuned?.template && it.useCase == tuned.useCase }
     return (mode ?: fitting.firstOrNull() ?: offered.firstOrNull() ?: error("this camera has no 720p or 1080p mode"))
       .copy(hevc = wanted.hevc && hasHevc)
+  }
+}
+
+/**
+ * Some phones list high-speed modes that crash the camera (Galaxy A57, back camera). The slowest one
+ * that crashed is remembered, and nothing from there up is tried again until the phone gets an update.
+ */
+class CrashedModes(context: Context) {
+  private val prefs = context.getSharedPreferences("crashed", Context.MODE_PRIVATE)
+
+  private fun name(id: String) = "${Build.VERSION.INCREMENTAL} $id"
+
+  fun has(id: String, mode: Mode) = mode.highSpeed && mode.sensorFps >= prefs.getInt(name(id), Int.MAX_VALUE)
+
+  /** To call when a camera was lost. Returns true if [mode] was to blame. */
+  fun blame(id: String, mode: Mode, why: String, worked: Boolean): Boolean {
+    if (worked || !mode.highSpeed || why !in CRASHES) return false
+    if (!has(id, mode)) prefs.edit().putInt(name(id), mode.sensorFps).apply()
+    return true
+  }
+
+  companion object {
+    /** How long the phone needs to start its camera software again. */
+    const val RESTART_MS = 2000L
   }
 }
 
@@ -112,10 +143,12 @@ fun describeCameras(context: Context): String {
   /** How wide the first lens on each side sees; the others are named after how they compare. */
   val first = mutableMapOf<String, Float?>()
   val names = mutableSetOf<String>()
-  val lines = mutableListOf("phone=${Build.MODEL}", "hevc=${if (hasHevc) 1 else 0}")
+  val given = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
+  val name = given.orEmpty().ifBlank { Build.MODEL }.replace(Regex("[\\r\\n]"), " ").take(60)
+  val lines = mutableListOf("phone=$name", "hevc=${if (hasHevc) 1 else 0}")
   for (id in manager.cameraIdList) {
     val chars = manager.getCameraCharacteristics(id)
-    val modes = LatencyTuner.modes(chars).map { it.label }.distinct()
+    val modes = LatencyTuner.modes(context, id).map { it.label }.distinct()
     if (modes.isEmpty()) continue // depth sensors and the like
     val side =
       when (chars.get(CameraCharacteristics.LENS_FACING)) {
