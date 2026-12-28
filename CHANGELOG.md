@@ -4,6 +4,12 @@ Every version of PhoneCam, newest first. The PC app, the phone app and the OBS p
 version. The release workflow writes new parts from the commit messages; see
 [Releasing](https://github.com/ekhassan/PhoneCam/blob/main/docs/RELEASING.md).
 
+## [0.6.0] - 2026-12-28
+
+### Added
+
+- Add pairing by cable, moving from Wi-Fi to the cable, paired device lists and light and dark themes
+
 ## [0.5.0] - 2026-12-27
 
 The first public version.
